@@ -123,6 +123,7 @@ func (s *server) auth(next http.HandlerFunc) http.Handler {
 }
 
 // GET /api/list?path=/Movies&sort=name|date|size&offset=0&limit=60&reach=/Movies/x.mkv&hidden=1
+// &type=video|image|audio keeps only files of that kind, folders left out.
 // `reach` grows the page until it holds that path, so a client returning to a folder can
 // reselect where it was without fetching the pages in between one by one.
 func (s *server) list(w http.ResponseWriter, r *http.Request) {
@@ -142,11 +143,22 @@ func (s *server) list(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	end := min(len(all.items), offset+limit)
+	items, dirs := all.items, all.dirs
+	if t := q.Get("type"); t != "" {
+		// Filtered per request from the cached listing: a pass over a slice costs less
+		// than caching every folder once per kind.
+		items, dirs = make([]item, 0, len(all.items)), 0
+		for _, it := range all.items {
+			if it.Type == t {
+				items = append(items, it)
+			}
+		}
+	}
+	end := min(len(items), offset+limit)
 	if reach := q.Get("reach"); reach != "" {
-		for i := end; i < len(all.items); i++ {
-			if all.items[i].Path == reach {
-				end = min(len(all.items), (i/limit+1)*limit)
+		for i := end; i < len(items); i++ {
+			if items[i].Path == reach {
+				end = min(len(items), (i/limit+1)*limit)
 				break
 			}
 		}
@@ -154,10 +166,10 @@ func (s *server) list(w http.ResponseWriter, r *http.Request) {
 	start := min(offset, end)
 	writeJSON(w, map[string]any{
 		"path":   "/" + strings.TrimPrefix(dir, "."),
-		"total":  len(all.items),
-		"dirs":   all.dirs,
+		"total":  len(items),
+		"dirs":   dirs,
 		"offset": start,
-		"items":  all.items[start:end],
+		"items":  items[start:end],
 	})
 }
 

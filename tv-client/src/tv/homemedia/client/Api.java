@@ -106,6 +106,11 @@ final class Api {
      * the slice grows until it includes that path, so returning to a folder can reselect it.
      */
     Page page(String path, int sort, int offset, int limit, String reach) throws IOException {
+        return page(path, sort, offset, limit, reach, null);
+    }
+
+    /** As above, keeping only files of one kind (video, image, audio) when `kind` is set. */
+    Page page(String path, int sort, int offset, int limit, String reach, String kind) throws IOException {
         if (!configured()) throw new AuthException();
         Uri.Builder q = Uri.parse(server + "/api/list").buildUpon()
                 .appendQueryParameter("path", path)
@@ -114,6 +119,7 @@ final class Api {
                 .appendQueryParameter("limit", String.valueOf(limit));
         if (reach != null) q.appendQueryParameter("reach", reach);
         if (showHidden) q.appendQueryParameter("hidden", "1");
+        if (kind != null) q.appendQueryParameter("type", kind);
         return parse(get(q.build().toString(), token));
     }
 

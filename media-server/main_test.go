@@ -147,3 +147,21 @@ func TestNaturalLess(t *testing.T) {
 		}
 	}
 }
+
+func TestListFiltersByKind(t *testing.T) {
+	root, _ := fixture(t)
+	h := newServer(root, "").routes()
+	var p page
+	_ = json.Unmarshal(get(t, h, "/api/list?path=/&type=video").Body.Bytes(), &p)
+	if p.Total != 1 || p.Dirs != 0 || p.Items[0].Name != "movie.mp4" {
+		t.Fatalf("video filter: %+v", p)
+	}
+	_ = json.Unmarshal(get(t, h, "/api/list?path=/Shows&type=video&limit=10&offset=120").Body.Bytes(), &p)
+	if p.Total != 130 || len(p.Items) != 10 || p.Items[0].Type != "video" {
+		t.Fatalf("paged filter: total=%d items=%d", p.Total, len(p.Items))
+	}
+	_ = json.Unmarshal(get(t, h, "/api/list?path=/&type=audio").Body.Bytes(), &p)
+	if p.Total != 0 {
+		t.Fatalf("audio filter: %+v", p)
+	}
+}

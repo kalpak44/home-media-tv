@@ -78,6 +78,12 @@
     <string name="name_taken">Something in this folder already has that name</string>
     <string name="name_bad">Names can\'t be empty, start with a dot or contain a slash</string>
     <string name="info">Info</string>
+    <string name="filter">Filter</string>
+    <string name="filter_all">Everything</string>
+    <string name="filter_video">Videos</string>
+    <string name="filter_image">Photos</string>
+    <string name="filter_audio">Music</string>
+    <string name="empty_filtered">No %1$s in this folder</string>
     <string name="meta_reading">Reading the file\'s own details…</string>
     <string name="meta_kind">Kind</string>
     <string name="meta_size">Size</string>

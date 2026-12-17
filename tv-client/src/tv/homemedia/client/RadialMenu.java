@@ -95,6 +95,12 @@ final class RadialMenu extends FrameLayout {
         return this;
     }
 
+    /** Starts with the option on `key` highlighted, e.g. the choice already in force. */
+    RadialMenu focus(int key) {
+        for (Option o : options) if (o.key == key) { focused = o; refresh(); }
+        return this;
+    }
+
     void show(ViewGroup parent) {
         parent.addView(this, new LayoutParams(-1, -1));
         setAlpha(0f);

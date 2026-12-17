@@ -26,7 +26,7 @@ just shot browse      # screenshot into shots/
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/list?path=/x&sort=name\|date\|size&offset=0&limit=60&reach=/x/y&hidden=1` | `{path, total, dirs, offset, items[]}`, folders first, natural order; `reach` extends the page to include that path |
+| `GET /api/list?path=/x&sort=name\|date\|size&offset=0&limit=60&reach=/x/y&hidden=1&type=video\|image\|audio` | `{path, total, dirs, offset, items[]}`, folders first, natural order; `reach` extends the page to include that path |
 | `GET /api/raw?path=/x/y.mkv` | The file, with Range support for seeking |
 | `GET /api/thumb?path=/x/y.jpg` | A 480-pixel-wide JPEG |
 | `GET /api/health` | `{ok, version}`, never needs the token |
@@ -48,7 +48,7 @@ mounted read-write); the trash empties files older than `MEDIA_TRASH_DAYS` (30) 
 | Browser | OK / Back | Open / up a folder |
 | Browser | Menu | Open the file in another installed player |
 | Browser | Channel or Page ± | Ten rows at a time |
-| Browser | Hold OK | Ring of actions: ← rename, → info (EXIF, codec, duration, a frame), ↓ delete (OK twice) |
+| Browser | Hold OK (or Menu) | Ring of actions: ↑ filter the folder to videos, photos or music, ← rename, → info (EXIF, codec, duration, a frame), ↓ delete (OK twice) |
 | Player | OK | Play / pause |
 | Player | Left / Right | Seek 10 s, then 30 s and 60 s while held |
 | Player | Down | Audio and subtitle tracks, including `.srt` files beside the video |

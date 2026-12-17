@@ -56,7 +56,9 @@ public class MainActivity extends Activity {
     private final List<Api.Item> items = new ArrayList<>();
     private ListView list;
     private Adapter adapter;
-    private TextView eyebrow, title, crumb, status, sortPill;
+    private TextView eyebrow, title, crumb, status, sortPill, filterPill;
+    // video, image or audio while the folder is filtered to one kind; null shows everything.
+    private String filter;
     private FrameLayout art;
     private ImageView artIcon, artThumb;
     private TextView detailName, detailMeta, detailHint;
@@ -190,6 +192,9 @@ public class MainActivity extends Activity {
 
         LinearLayout right = new LinearLayout(this);
         right.setClipChildren(false);
+        filterPill = Ui.pill(this, "", "▾");
+        filterPill.setOnClickListener(v -> openFilterMenu());
+        filterPill.setVisibility(View.GONE);
         sortPill = Ui.pill(this, "", "⇅");
         updateSortPill();
         sortPill.setOnClickListener(v -> {
@@ -201,6 +206,7 @@ public class MainActivity extends Activity {
         refresh.setOnClickListener(v -> load(path, null));
         TextView settings = Ui.pill(this, getString(R.string.settings), "⚙");
         settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        right.addView(filterPill, llp(-2, dp(30), dp(10), 0, 0, 0));
         right.addView(sortPill, llp(-2, dp(30), dp(10), 0, 0, 0));
         right.addView(refresh, llp(-2, dp(30), dp(10), 0, 0, 0));
         right.addView(settings, llp(-2, dp(30), dp(10), 0, 0, 0));
@@ -321,6 +327,8 @@ public class MainActivity extends Activity {
      * we were on), loading as many pages as it takes to reach it.
      */
     private void load(String p, String selectPath) {
+        if (!p.equals(path) && filter != null) { filter = null; updateFilterPill(); } // a filter is per folder
+        String kind = filter;
         int seq = ++loadSeq;
         loadingMore = false;
         String keep = selectPath != null ? selectPath
@@ -331,7 +339,7 @@ public class MainActivity extends Activity {
             Api.Page got = null;
             IOException err = null;
             try {
-                got = api.page(p, sort, 0, PAGE, keep);
+                got = api.page(p, sort, 0, PAGE, keep, kind);
             } catch (IOException e) {
                 err = e;
             }
@@ -369,7 +377,7 @@ public class MainActivity extends Activity {
                 adapter.notifyDataSetChanged();
                 updateHeader();
                 if (items.isEmpty()) {
-                    showStatus(getString(R.string.empty));
+                    showStatus(kind == null ? getString(R.string.empty) : getString(R.string.empty_filtered, kindLabel(kind).toLowerCase(Locale.getDefault())));
                     showFolderDetail();
                 } else {
                     status.setVisibility(View.GONE);
@@ -384,11 +392,11 @@ public class MainActivity extends Activity {
         if (loadingMore || failed || items.size() >= total) return;
         loadingMore = true;
         int seq = loadSeq, from = items.size(), sort = sortMode();
-        String p = path;
+        String p = path, kind = filter;
         Ui.IO.execute(() -> {
             Api.Page got = null;
             try {
-                got = api.page(p, sort, from, PAGE, null);
+                got = api.page(p, sort, from, PAGE, null, kind);
             } catch (IOException e) {
                 Log.w(Api.TAG, "page " + from + " of " + p + " failed", e);
             }
@@ -443,7 +451,9 @@ public class MainActivity extends Activity {
     }
 
     private void updateHeader() {
-        eyebrow.setText(getResources().getQuantityString(R.plurals.folders, dirCount, dirCount) + "  ·  "
+        if (filter != null) {
+            eyebrow.setText(kindLabel(filter).toUpperCase(Locale.getDefault()) + "  ·  " + total);
+        } else eyebrow.setText(getResources().getQuantityString(R.plurals.folders, dirCount, dirCount) + "  ·  "
                 + getResources().getQuantityString(R.plurals.files, total - dirCount, total - dirCount));
         title.setText(path.equals("/") ? getString(R.string.root) : path.substring(path.lastIndexOf('/') + 1));
         StringBuilder sb = new StringBuilder(getString(R.string.root));
@@ -527,11 +537,39 @@ public class MainActivity extends Activity {
 
     private void openFileMenu(Api.Item it) {
         menu = new RadialMenu(this, getString(R.string.menu_hint), getString(R.string.delete_confirm));
-        if (!it.dir) menu.add(KeyEvent.KEYCODE_DPAD_UP, R.drawable.ic_video, getString(R.string.open_with), false, () -> openWith(it));
+        menu.add(KeyEvent.KEYCODE_DPAD_UP, R.drawable.ic_filter, getString(R.string.filter), false, this::openFilterMenu);
         menu.add(KeyEvent.KEYCODE_DPAD_LEFT, R.drawable.ic_edit, getString(R.string.rename), false, () -> showRename(it))
                 .add(KeyEvent.KEYCODE_DPAD_RIGHT, R.drawable.ic_info, getString(R.string.info), false, () -> showInfo(it))
                 .add(KeyEvent.KEYCODE_DPAD_DOWN, R.drawable.ic_delete, getString(R.string.delete), true, () -> trash(it));
         menu.show(root);
+    }
+
+    /** A second ring: which kind of file this folder shows. It opens on the choice in force. */
+    private void openFilterMenu() {
+        int current = filter == null ? KeyEvent.KEYCODE_DPAD_UP : "video".equals(filter) ? KeyEvent.KEYCODE_DPAD_LEFT
+                : "image".equals(filter) ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_DOWN;
+        menu = new RadialMenu(this, getString(R.string.filter), "")
+                .add(KeyEvent.KEYCODE_DPAD_UP, R.drawable.ic_folder, getString(R.string.filter_all), false, () -> setFilter(null))
+                .add(KeyEvent.KEYCODE_DPAD_LEFT, R.drawable.ic_video, kindLabel("video"), false, () -> setFilter("video"))
+                .add(KeyEvent.KEYCODE_DPAD_RIGHT, R.drawable.ic_image, kindLabel("image"), false, () -> setFilter("image"))
+                .add(KeyEvent.KEYCODE_DPAD_DOWN, R.drawable.ic_audio, kindLabel("audio"), false, () -> setFilter("audio"))
+                .focus(current);
+        menu.show(root);
+    }
+
+    private void setFilter(String kind) {
+        filter = kind;
+        updateFilterPill();
+        load(path, null);
+    }
+
+    private void updateFilterPill() {
+        filterPill.setVisibility(filter == null ? View.GONE : View.VISIBLE);
+        if (filter != null) filterPill.setText("▾  " + kindLabel(filter));
+    }
+
+    private String kindLabel(String kind) {
+        return getString("video".equals(kind) ? R.string.filter_video : "image".equals(kind) ? R.string.filter_image : R.string.filter_audio);
     }
 
     /** Shows a sheet and keeps the browser behind it out of the D-pad's reach until it closes. */
