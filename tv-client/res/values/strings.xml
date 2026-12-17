@@ -56,7 +56,7 @@
     <string name="no_app">No app on this TV can open this file</string>
 
     <string name="buffering">Loading…</string>
-    <string name="tracks_hint">↑  AUDIO &amp; SUBTITLES  ·  ↓  SCRUB</string>
+    <string name="tracks_hint">HOLD OK  MORE  ·  ↓  SCRUB</string>
     <string name="scrub_only">↓  SCRUB</string>
     <string name="scrub_hint">← →  MOVE  ·  OK  JUMP  ·  BACK  CANCEL</string>
     <string name="ends_at">ends %1$s</string>

@@ -453,6 +453,10 @@ public class PlayerActivity extends Activity {
                 if (prepared) startScrub(); else showOverlay();
                 return true;
             case KeyEvent.KEYCODE_DPAD_UP:
+                // Up clears the screen at once; tracks live in the hold-OK ring.
+                Ui.MAIN.removeCallbacks(hide);
+                fadeOverlay();
+                return true;
             case KeyEvent.KEYCODE_CAPTIONS:
                 if (prepared) openTracksMenu(); else showOverlay();
                 return true;
@@ -657,6 +661,10 @@ public class PlayerActivity extends Activity {
 
     private void hideOverlay() {
         if (seekPending >= 0 || !video.isPlaying() || seekTarget >= 0 || scrubbing || panel != null || upNext != null) return;
+        fadeOverlay();
+    }
+
+    private void fadeOverlay() {
         overlayShown = false;
         top.animate().alpha(0f).translationY(-dp(16)).setDuration(450).start();
         bottom.animate().alpha(0f).translationY(dp(24)).setDuration(450).start();
