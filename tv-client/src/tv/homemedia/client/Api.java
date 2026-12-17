@@ -189,6 +189,18 @@ final class Api {
         }
     }
 
+    /**
+     * A Matroska file's audio and subtitle tracks with their own names, in the order the
+     * player reports them: {"audio":[{name,language,codec}],"subtitles":[...]}.
+     */
+    JSONObject tracks(String path) throws IOException {
+        try {
+            return new JSONObject(call("GET", "/api/tracks", path));
+        } catch (org.json.JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
     TrashInfo trashInfo() throws IOException {
         try {
             JSONObject o = new JSONObject(call("GET", "/api/trash", null));

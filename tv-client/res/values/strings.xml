@@ -62,8 +62,8 @@
     <string name="ends_at">ends %1$s</string>
     <string name="up_next">UP NEXT</string>
     <string name="up_next_keys">OK to play now · Back to stop</string>
-    <string name="subtitles">SUBTITLES</string>
-    <string name="audio_tracks">AUDIO</string>
+    <string name="player_subtitles">SUBTITLES</string>
+    <string name="player_audio_tracks">AUDIO</string>
     <string name="track_n">Track %1$d</string>
     <string name="subtitle_file">Subtitles</string>
     <string name="cant_play">This player can\'t play the file. Press OK to choose another player</string>
@@ -123,4 +123,6 @@
     <string name="player_start_over">Start over</string>
     <string name="player_next_video">Next video</string>
     <string name="player_open_elsewhere">Open in another app</string>
+    <string name="player_audio">Audio</string>
+    <string name="player_subtitles_option">Subtitles</string>
 </resources>

@@ -100,6 +100,7 @@ func (s *server) routes() http.Handler {
 	mux.Handle("GET /api/list", s.auth(s.list))
 	mux.Handle("GET /api/raw", s.auth(s.raw))
 	mux.Handle("GET /api/thumb", s.auth(s.thumb))
+	mux.Handle("GET /api/tracks", s.auth(s.tracks))
 	s.writeRoutes(mux)
 	return mux
 }

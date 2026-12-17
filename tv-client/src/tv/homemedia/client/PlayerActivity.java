@@ -257,6 +257,7 @@ public class PlayerActivity extends Activity {
         sidecarIndex.clear();
         sidecarTracks.clear();
         title.setText(names.get(index));
+        loadTrackNames();
         eyebrow.setText(folder == null ? "" : folder.toUpperCase(Locale.getDefault()));
         badge.setVisibility(View.GONE);
         subtitle.setVisibility(View.GONE);
@@ -303,7 +304,7 @@ public class PlayerActivity extends Activity {
         if (activeAudio >= 0) select(activeAudio);
         if (activeSidecar != null) loadSidecar(activeSidecar);
         else if (activeText >= 0) pickSubtitle(activeText);
-        hint.setText(hasTracks() ? R.string.tracks_hint : R.string.scrub_only);
+        hint.setText(R.string.tracks_hint);
         hint.setVisibility(View.VISIBLE);
 
         long saved = savedPosition(this, path);
@@ -453,7 +454,7 @@ public class PlayerActivity extends Activity {
                 return true;
             case KeyEvent.KEYCODE_DPAD_UP:
             case KeyEvent.KEYCODE_CAPTIONS:
-                if (prepared && hasTracks()) openPanel(); else showOverlay();
+                if (prepared) openTracksMenu(); else showOverlay();
                 return true;
             case KeyEvent.KEYCODE_INFO:
                 showOverlay();
@@ -490,7 +491,7 @@ public class PlayerActivity extends Activity {
         if (menu != null && menu.showing()) return;
         menu = new RadialMenu(this, getString(R.string.player_menu_hint), "");
         if (prepared) {
-            menu.add(KeyEvent.KEYCODE_DPAD_UP, R.drawable.ic_player_tracks, getString(R.string.player_menu_tracks), false, this::openPanel);
+            menu.add(KeyEvent.KEYCODE_DPAD_UP, R.drawable.ic_player_tracks, getString(R.string.player_menu_tracks), false, this::openTracksMenu);
             menu.add(KeyEvent.KEYCODE_DPAD_LEFT, R.drawable.ic_player_restart, getString(R.string.player_start_over), false, () -> jump(0));
         }
         if (index + 1 < queue.size()) {
@@ -606,7 +607,7 @@ public class PlayerActivity extends Activity {
         bottom.animate().scaleX(1f).scaleY(1f).setDuration(200).start();
         bubble.animate().alpha(0f).setDuration(200).start();
         hint.setText(R.string.tracks_hint);
-        hint.setText(hasTracks() ? R.string.tracks_hint : R.string.scrub_only);
+        hint.setText(R.string.tracks_hint);
         hint.setVisibility(View.VISIBLE);
         updateProgress();
         scheduleHide();
@@ -701,7 +702,20 @@ public class PlayerActivity extends Activity {
     }
 
     /** The launcher's menu look: a frosted list above the band, one focusable row per choice. */
-    private void openPanel() {
+    /** A second ring: audio tracks to one side, subtitles to the other, each its own list. */
+    private void openTracksMenu() {
+        if (!prepared) return;
+        menu = new RadialMenu(this, getString(R.string.player_menu_tracks), "")
+                .add(KeyEvent.KEYCODE_DPAD_LEFT, R.drawable.ic_player_audio, getString(R.string.player_audio), false,
+                        () -> openPanel(false))
+                .add(KeyEvent.KEYCODE_DPAD_RIGHT, R.drawable.ic_player_tracks, getString(R.string.player_subtitles_option), false,
+                        () -> openPanel(true));
+        Ui.MAIN.removeCallbacks(hide);
+        menu.show(root);
+    }
+
+    /** The launcher's menu look: a frosted list of either the subtitle or the audio choices. */
+    private void openPanel(boolean subtitles) {
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(8), dp(10), dp(8), dp(10));
@@ -715,7 +729,8 @@ public class PlayerActivity extends Activity {
         int selText = selected(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT);
         int selSub = selected(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE);
         boolean anySub = (selText >= 0 || selSub >= 0) && subtitleOn;
-        section(R.string.subtitles);
+        if (subtitles) {
+        section(R.string.player_subtitles);
         rows.add(row(!anySub, getString(R.string.off), this::subtitlesOff));
         int n = 0;
         for (int i = 0; i < all.length; i++) {
@@ -723,21 +738,21 @@ public class PlayerActivity extends Activity {
             if (type != MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT && type != MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE) continue;
             if (sidecarTracks.contains(i)) continue;
             int track = i;
-            rows.add(row(subtitleOn && (i == selText || i == selSub), language(all[i], ++n), () -> pickSubtitle(track)));
+            rows.add(row(subtitleOn && (i == selText || i == selSub), trackName(subtitleNames, all[i], ++n), () -> pickSubtitle(track)));
         }
         for (String s : sidecars()) {
             Integer loaded = sidecarIndex.get(s);
             boolean on = subtitleOn && loaded != null && (loaded == selText);
             rows.add(row(on, sidecarLabel(s), () -> loadSidecar(s)));
         }
-        if (count(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) > 1) {
-            section(R.string.audio_tracks);
+        } else {
+            section(R.string.player_audio_tracks);
             int selAudio = selected(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO);
             int k = 0;
             for (int i = 0; i < all.length; i++) {
                 if (all[i].getTrackType() != MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) continue;
                 int track = i;
-                rows.add(row(i == selAudio, language(all[i], ++k), () -> { select(track); activeAudio = track; }));
+                rows.add(row(i == selAudio, trackName(audioNames, all[i], ++k), () -> { select(track); activeAudio = track; }));
             }
         }
         for (int i = 0; i < rows.size(); i++) {
@@ -793,6 +808,8 @@ public class PlayerActivity extends Activity {
     }
 
     private boolean subtitleOn;
+    // Each track's own name read from the file, in the player's track order.
+    private final List<String> audioNames = new ArrayList<>(), subtitleNames = new ArrayList<>();
     // What the viewer picked, re-applied when a jump reopens the stream with a fresh player.
     private String activeSidecar;
     private int activeText = -1, activeAudio = -1;
@@ -893,6 +910,51 @@ public class PlayerActivity extends Activity {
         String rest = stem(srt).substring(Math.min(stem(path).length(), stem(srt).length())).replaceAll("^[._ -]+", "");
         String lang = rest.isEmpty() ? "" : new Locale(rest).getDisplayLanguage();
         return (lang.isEmpty() || lang.equalsIgnoreCase(rest) && rest.length() > 3 ? (rest.isEmpty() ? getString(R.string.subtitle_file) : rest) : capital(lang)) + "  ·  .srt";
+    }
+
+    /** Asks the server for the file's track names; the player itself reports only languages. */
+    private void loadTrackNames() {
+        audioNames.clear();
+        subtitleNames.clear();
+        int at = index;
+        String file = path;
+        Ui.IO.execute(() -> {
+            List<String> audio = new ArrayList<>(), subs = new ArrayList<>();
+            try {
+                org.json.JSONObject t = api.tracks(file);
+                org.json.JSONArray a = t.optJSONArray("audio"), sb = t.optJSONArray("subtitles");
+                for (int i = 0; a != null && i < a.length(); i++) audio.add(describe(a.optJSONObject(i), true));
+                for (int i = 0; sb != null && i < sb.length(); i++) subs.add(describe(sb.optJSONObject(i), false));
+            } catch (IOException e) {
+                Log.w(Api.TAG, "track names of " + file + " failed", e);
+            }
+            Ui.MAIN.post(() -> {
+                if (isDestroyed() || at != index) return;
+                audioNames.addAll(audio);
+                subtitleNames.addAll(subs);
+            });
+        });
+    }
+
+    /** "LostFilm · Русский · EAC3" for audio, "Forced · Русский" for subtitles. */
+    private static String describe(org.json.JSONObject t, boolean withCodec) {
+        List<String> parts = new ArrayList<>();
+        String name = t.optString("name").trim();
+        if (!name.isEmpty()) parts.add(name);
+        String code = t.optString("language").trim();
+        if (!code.isEmpty() && !code.equals("und")) {
+            String lang = new Locale(code).getDisplayLanguage();
+            if (!lang.isEmpty() && !lang.equalsIgnoreCase(name)) parts.add(capital(lang));
+        }
+        String codec = t.optString("codec").trim();
+        if (withCodec && !codec.isEmpty()) parts.add(codec.toUpperCase(Locale.ROOT));
+        return TextUtils.join("  ·  ", parts);
+    }
+
+    /** The file's own name for the n-th track of a kind, else the language the player reports. */
+    private String trackName(List<String> named, MediaPlayer.TrackInfo t, int n) {
+        String name = n <= named.size() ? named.get(n - 1) : "";
+        return name.isEmpty() ? language(t, n) : name;
     }
 
     private String language(MediaPlayer.TrackInfo t, int n) {

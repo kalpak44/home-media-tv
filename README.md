@@ -29,6 +29,7 @@ just shot browse      # screenshot into shots/
 | `GET /api/list?path=/x&sort=name\|date\|size&offset=0&limit=60&reach=/x/y&hidden=1&type=video\|image\|audio` | `{path, total, dirs, offset, items[]}`, folders first, natural order; `reach` extends the page to include that path |
 | `GET /api/raw?path=/x/y.mkv` | The file, with Range support for seeking |
 | `GET /api/thumb?path=/x/y.jpg` | A 480-pixel-wide JPEG |
+| `GET /api/tracks?path=/x/y.mkv` | A Matroska file's audio and subtitle tracks with their own names, languages and codecs, in player order |
 | `GET /api/health` | `{ok, version}`, never needs the token |
 | `POST /api/rotate?path=/x.jpg&dir=cw\|ccw` | Turns a JPEG by its EXIF orientation: lossless, usually two bytes in place |
 | `POST /api/trash?path=/x.jpg` | Moves a file or folder into `/.trash`, which listings never show |
@@ -51,7 +52,8 @@ mounted read-write); the trash empties files older than `MEDIA_TRASH_DAYS` (30) 
 | Browser | Hold OK (or Menu) | Ring of actions: ↑ filter the folder to videos, photos or music, ← rename, → info (EXIF, codec, duration, a frame), ↓ delete (OK twice) |
 | Player | OK | Play / pause |
 | Player | Left / Right | Seek 10 s, then 30 s and 60 s while held |
-| Player | Down | Audio and subtitle tracks, including `.srt` files beside the video |
+| Player | Down | Focus the progress bar: Left/Right move, OK jumps |
+| Player | Up, or hold OK | Ring: audio and subtitles (each its own list, with the tracks' own names), start over, next, another app |
 | Player | OK on Up next | Play the next video in the folder now; Back stops |
 | Photos | Left / Right | Previous / next photo |
 | Photos | Hold OK (or Menu) | Ring of actions: ← rotate left, → rotate right, ↓ delete (OK twice) |
