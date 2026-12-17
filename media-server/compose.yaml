@@ -1,0 +1,22 @@
+# Runs beside the torrents stack: point MEDIA_DIR at the folder qBittorrent downloads into.
+#   MEDIA_DIR=/mnt/data/downloads docker compose up -d --build
+services:
+  media-server:
+    build: .
+    image: home-media-tv-server
+    container_name: media-server
+    restart: unless-stopped
+    # The download folder belongs to the torrents stack's PUID/PGID.
+    user: "${MEDIA_UID:-1000}:${MEDIA_GID:-1000}"
+    ports:
+      - "${MEDIA_PORT:-8090}:8080"
+    volumes:
+      - "${MEDIA_DIR:-./sample}:/media:ro"
+    environment:
+      # Empty serves the LAN without a token; set one and enter it in the TV's Settings.
+      MEDIA_TOKEN: "${MEDIA_TOKEN:-}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    cpus: 0.5

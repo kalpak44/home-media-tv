@@ -1,2 +1,47 @@
 # home-media-tv
-Serves media files from the home server to the TV: a media server and its TV client
+
+Serves the home server's downloads to the TV: a small read-only media server and an Android TV
+client styled after the [tv-home](../tv-home) launcher.
+
+| Path | What it is |
+|---|---|
+| [media-server/](media-server/) | Go, standard library only, on `scratch` (about 9 MB, under 64 MB of memory). Paged listings, Range streaming, image thumbnails |
+| [tv-client/](tv-client/) | Plain Android, no Gradle or AndroidX. Folder browser, 4K player with resume, photo viewer, server Settings |
+| [tools/](tools/) | ADB over Wi-Fi without the `adb` binary, which macOS blocks on the LAN |
+
+## Develop
+
+```bash
+just setup            # ADB client, JDK 17, Android SDK
+just find-tv          # or reuse ../tv-home's pairing automatically
+just sample && just server      # sample media served on :8090
+HMTV_SERVER=http://$(ipconfig getifaddr en0):8090 just install
+just logs             # app log, crashes, player errors
+just shot browse      # screenshot into shots/
+```
+
+`just` alone lists every recipe: remote keys, typing, codecs, API calls, the server image.
+
+## Media server API
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/list?path=/x&sort=name\|date\|size&offset=0&limit=60&reach=/x/y&hidden=1` | `{path, total, dirs, offset, items[]}`, folders first, natural order; `reach` extends the page to include that path |
+| `GET /api/raw?path=/x/y.mkv` | The file, with Range support for seeking |
+| `GET /api/thumb?path=/x/y.jpg` | A 480-pixel-wide JPEG |
+| `GET /api/health` | `{ok, version}`, never needs the token |
+
+With `MEDIA_TOKEN` set, every endpoint but health needs `Authorization: Bearer <token>` or
+`?token=<token>`. It runs on the Docker host as the `media` Portainer stack, published by CI as
+`ghcr.io/kalpak44/home-media-tv-server:<short sha>`.
+
+## TV remote
+
+| Where | Key | Does |
+|---|---|---|
+| Browser | OK / Back | Open / up a folder |
+| Browser | Menu | Open the file in another installed player |
+| Browser | Channel or Page ± | Ten rows at a time |
+| Player | OK | Play / pause |
+| Player | Left / Right | Seek 10 s, then 30 s and 60 s while held |
+| Photos | Left / Right | Previous / next photo |

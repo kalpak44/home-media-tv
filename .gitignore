@@ -1,0 +1,13 @@
+# Private to this machine and TV
+tools/venv/
+tools/adbkey/
+tools/.tv_host
+tv-client/.env
+tv-client/debug.keystore
+shots/
+
+# Build output and generated media
+tv-client/build/
+media-server/sample/
+.DS_Store
+__pycache__/
