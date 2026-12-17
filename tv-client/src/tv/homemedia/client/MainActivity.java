@@ -221,7 +221,12 @@ public class MainActivity extends Activity {
 
         list = new ListView(this);
         list.setDivider(null);
-        list.setSelector(Ui.rounded(0xF2FFFFFF, dp(12)));
+        // White only while the list has focus; with focus on the pills the row it will return
+        // to stays marked in glass, and its text is light again, so white-on-white never shows.
+        android.graphics.drawable.StateListDrawable selector = new android.graphics.drawable.StateListDrawable();
+        selector.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(0xF2FFFFFF, dp(12)));
+        selector.addState(new int[]{}, Ui.rounded(0x1FFFFFFF, dp(12)));
+        list.setSelector(selector);
         list.setDrawSelectorOnTop(false);
         list.setVerticalScrollBarEnabled(false);
         list.setOverScrollMode(View.OVER_SCROLL_NEVER);

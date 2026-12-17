@@ -74,6 +74,10 @@ public class PlayerActivity extends Activity {
     private Ring upNextRing;
     private boolean overlayShown = true;
     private long seekTarget = -1;
+    // Down focuses the bar: Left/Right move the knob, OK jumps there, Back or Up cancels.
+    private boolean scrubbing;
+    private long scrubPos;
+    private GradientDrawable bandBg;
 
     private final Runnable hide = this::hideOverlay;
     private final Runnable tick = new Runnable() {
@@ -215,7 +219,8 @@ public class PlayerActivity extends Activity {
     private View buildBand() {
         LinearLayout band = new LinearLayout(this);
         band.setOrientation(LinearLayout.VERTICAL);
-        band.setBackground(Ui.band(this));
+        bandBg = Ui.band(this);
+        band.setBackground(bandBg);
         band.setPadding(dp(26), dp(18), dp(26), dp(14));
         bar = new Bar(this);
         band.addView(bar, new LinearLayout.LayoutParams(-1, dp(20)));
@@ -282,7 +287,8 @@ public class PlayerActivity extends Activity {
             subtitle.setText(s == null ? "" : s.trim());
             subtitle.setVisibility(TextUtils.isEmpty(s) ? View.GONE : View.VISIBLE);
         });
-        hint.setVisibility(hasTracks() ? View.VISIBLE : View.INVISIBLE);
+        hint.setText(hasTracks() ? R.string.tracks_hint : R.string.scrub_only);
+        hint.setVisibility(View.VISIBLE);
 
         long saved = savedPosition(this, path);
         if (saved > 0 && saved < p.getDuration() - 30_000) video.seekTo((int) saved);
@@ -369,6 +375,29 @@ public class PlayerActivity extends Activity {
             return true;
         }
         if (failed && isOk(code)) { openElsewhere(); return true; }
+        if (scrubbing) {
+            switch (code) {
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                case KeyEvent.KEYCODE_MEDIA_REWIND:
+                    moveScrub(-scrubStep(e));
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+                    moveScrub(scrubStep(e));
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_ENTER:
+                case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                    if (e.getRepeatCount() == 0) endScrub(true);
+                    return true;
+                case KeyEvent.KEYCODE_BACK:
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    endScrub(false);
+                    return true;
+                default:
+                    return true;
+            }
+        }
         switch (code) {
             case KeyEvent.KEYCODE_MENU:
                 openElsewhere();
@@ -391,10 +420,12 @@ public class PlayerActivity extends Activity {
                 seek(step(e));
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
+                if (prepared) startScrub(); else showOverlay();
+                return true;
+            case KeyEvent.KEYCODE_DPAD_UP:
             case KeyEvent.KEYCODE_CAPTIONS:
                 if (prepared && hasTracks()) openPanel(); else showOverlay();
                 return true;
-            case KeyEvent.KEYCODE_DPAD_UP:
             case KeyEvent.KEYCODE_INFO:
                 showOverlay();
                 return true;
@@ -442,19 +473,62 @@ public class PlayerActivity extends Activity {
         updateProgress();
     }
 
+    // ---------------------------------------------------------------- scrubbing
+
+    private void startScrub() {
+        Ui.MAIN.removeCallbacks(applySeek);
+        seekTarget = -1;
+        scrubbing = true;
+        scrubPos = video.getCurrentPosition();
+        bandBg.setColor(0x33FFFFFF);
+        bandBg.setStroke(dp(1), 0x59FFFFFF);
+        bottom.animate().scaleX(1.015f).scaleY(1.015f).setInterpolator(new OvershootInterpolator(2f)).setDuration(220).start();
+        hint.setText(R.string.scrub_hint);
+        hint.setVisibility(View.VISIBLE);
+        showOverlay();
+        Ui.MAIN.removeCallbacks(hide);
+    }
+
+    /** Ten seconds a press, faster the longer it is held, up to a fiftieth of the video. */
+    private long scrubStep(KeyEvent e) {
+        int r = e.getRepeatCount();
+        long cap = Math.max(60_000, video.getDuration() / 50);
+        return r >= 20 ? cap : r >= 10 ? Math.min(cap, 60_000) : r >= 3 ? 30_000 : 10_000;
+    }
+
+    private void moveScrub(long delta) {
+        scrubPos = Math.max(0, Math.min(video.getDuration() - 1000, scrubPos + delta));
+        updateProgress();
+    }
+
+    private void endScrub(boolean jump) {
+        scrubbing = false;
+        if (jump) video.seekTo((int) scrubPos);
+        bandBg.setColor(0x1FFFFFFF);
+        bandBg.setStroke(dp(1), 0x14FFFFFF);
+        bottom.animate().scaleX(1f).scaleY(1f).setDuration(200).start();
+        bubble.animate().alpha(0f).setDuration(200).start();
+        hint.setText(R.string.tracks_hint);
+        hint.setText(hasTracks() ? R.string.tracks_hint : R.string.scrub_only);
+        hint.setVisibility(View.VISIBLE);
+        updateProgress();
+        scheduleHide();
+    }
+
     // ---------------------------------------------------------------- overlay
 
     private void updateProgress() {
         clock.setText(DateFormat.getTimeFormat(this).format(new Date()));
         if (!prepared) return;
         long dur = Math.max(1, video.getDuration());
-        long pos = seekTarget >= 0 ? seekTarget : video.getCurrentPosition();
+        long playing = video.getCurrentPosition();
+        long pos = scrubbing ? scrubPos : seekTarget >= 0 ? seekTarget : playing;
         float f = pos / (float) dur;
-        bar.set(f, video.getBufferPercentage() / 100f, seekTarget >= 0);
+        bar.set(f, video.getBufferPercentage() / 100f, scrubbing || seekTarget >= 0, scrubbing ? playing / (float) dur : -1);
         elapsed.setText(Ui.clock(pos));
         String ends = DateFormat.getTimeFormat(this).format(new Date(System.currentTimeMillis() + dur - pos));
         remaining.setText("−" + Ui.clock(dur - pos) + "   ·   " + getString(R.string.ends_at, ends));
-        if (seekTarget >= 0) placeBubble(f, pos);
+        if (scrubbing || seekTarget >= 0) placeBubble(f, pos);
     }
 
     /** The time bubble rides above the knob while scrubbing. */
@@ -483,7 +557,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void hideOverlay() {
-        if (!video.isPlaying() || seekTarget >= 0 || panel != null || upNext != null) return;
+        if (!video.isPlaying() || seekTarget >= 0 || scrubbing || panel != null || upNext != null) return;
         overlayShown = false;
         top.animate().alpha(0f).translationY(-dp(16)).setDuration(450).start();
         bottom.animate().alpha(0f).translationY(dp(24)).setDuration(450).start();
@@ -804,12 +878,13 @@ public class PlayerActivity extends Activity {
     static final class Bar extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
-        private float played, buffered;
+        private float played, buffered, marker = -1;
         private boolean scrubbing;
 
         Bar(Context c) { super(c); }
 
-        void set(float played, float buffered, boolean scrubbing) {
+        void set(float played, float buffered, boolean scrubbing, float marker) {
+            this.marker = marker;
             this.played = Math.max(0, Math.min(1, played));
             this.buffered = buffered;
             this.scrubbing = scrubbing;
@@ -833,6 +908,12 @@ public class PlayerActivity extends Activity {
             paint.setColor(Color.WHITE);
             r.set(x0, top, x0 + w * played, top + h);
             c.drawRoundRect(r, rad, rad, paint);
+            if (marker >= 0) { // where playback really is, while the knob is elsewhere
+                paint.setColor(0xB3FFFFFF);
+                float mx = x0 + w * marker;
+                c.drawRect(mx - h * 0.2f, top - h * 0.8f, mx + h * 0.2f, top + h * 1.8f, paint);
+                paint.setColor(Color.WHITE);
+            }
             paint.setShadowLayer(knobR() / 2, 0, 0, 0x80000000);
             c.drawCircle(knobX(played), getHeight() / 2f, knobR(), paint);
             paint.clearShadowLayer();
