@@ -49,6 +49,11 @@ final class RadialMenu extends FrameLayout {
     private Option focused;
     private boolean confirming, closing;
 
+    /** For layout tools only; the app always builds the ring with its texts. */
+    RadialMenu(Context c) {
+        this(c, "", "");
+    }
+
     RadialMenu(Context c, String hint, String confirmText) {
         super(c);
         this.hint = hint;

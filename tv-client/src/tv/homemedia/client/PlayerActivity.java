@@ -96,6 +96,8 @@ public class PlayerActivity extends Activity {
         scheduleHide();
     };
     private final Runnable playNext = this::playNext;
+    // Holding OK opens a ring of actions; a short press still plays and pauses, on release.
+    private RadialMenu menu;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -308,6 +310,7 @@ public class PlayerActivity extends Activity {
         p.setOnSeekCompleteListener(m -> seekCompleted = true);
         long at = openAt >= 0 ? openAt : saved > 0 && saved < p.getDuration() - 30_000 ? saved : -1;
         openAt = -1;
+        if (at <= 0) seekPending = -1; // starting over: there is nothing to land on
         if (at > 0) {
             seekPending = at;
             seekCompleted = false;
@@ -384,6 +387,7 @@ public class PlayerActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
+        if (menu != null && menu.showing()) return menu.onKey(code, e);
         if (panel != null) {
             if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 closePanel();
@@ -422,11 +426,14 @@ public class PlayerActivity extends Activity {
         }
         switch (code) {
             case KeyEvent.KEYCODE_MENU:
-                openElsewhere();
+                openMenu();
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                // Tracked, so a hold arrives as onKeyLongPress; a press toggles on release.
+                if (e.getRepeatCount() == 0) e.startTracking();
+                return true;
             case KeyEvent.KEYCODE_SPACE:
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
             case KeyEvent.KEYCODE_MEDIA_PLAY:
@@ -457,6 +464,44 @@ public class PlayerActivity extends Activity {
             default:
                 return super.onKeyDown(code, e);
         }
+    }
+
+    @Override
+    public boolean onKeyLongPress(int code, KeyEvent e) {
+        if (isOk(code) && panel == null && upNext == null && !scrubbing) {
+            openMenu();
+            return true;
+        }
+        return super.onKeyLongPress(code, e);
+    }
+
+    @Override
+    public boolean onKeyUp(int code, KeyEvent e) {
+        if (isOk(code) && e.isTracking() && !e.isCanceled()) {
+            boolean held = (e.getFlags() & KeyEvent.FLAG_CANCELED_LONG_PRESS) != 0;
+            if (!held && prepared && (menu == null || !menu.showing())) toggle(KeyEvent.KEYCODE_DPAD_CENTER);
+            return true;
+        }
+        return super.onKeyUp(code, e);
+    }
+
+    /** The launcher-style ring: tracks above, start over and next to the sides, other apps below. */
+    private void openMenu() {
+        if (menu != null && menu.showing()) return;
+        menu = new RadialMenu(this, getString(R.string.player_menu_hint), "");
+        if (prepared) {
+            menu.add(KeyEvent.KEYCODE_DPAD_UP, R.drawable.ic_player_tracks, getString(R.string.player_menu_tracks), false, this::openPanel);
+            menu.add(KeyEvent.KEYCODE_DPAD_LEFT, R.drawable.ic_player_restart, getString(R.string.player_start_over), false, () -> jump(0));
+        }
+        if (index + 1 < queue.size()) {
+            menu.add(KeyEvent.KEYCODE_DPAD_RIGHT, R.drawable.ic_player_next, getString(R.string.player_next_video), false, () -> {
+                remember();
+                playNext();
+            });
+        }
+        menu.add(KeyEvent.KEYCODE_DPAD_DOWN, R.drawable.ic_player_open, getString(R.string.player_open_elsewhere), false, this::openElsewhere);
+        Ui.MAIN.removeCallbacks(hide);
+        menu.show(root);
     }
 
     private static boolean isOk(int code) {

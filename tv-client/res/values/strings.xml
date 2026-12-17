@@ -118,4 +118,9 @@
         <item quantity="one">%1$d file, %2$s</item>
         <item quantity="other">%1$d files, %2$s</item>
     </plurals>
+    <string name="player_menu_hint">Choose with\nthe arrows</string>
+    <string name="player_menu_tracks">Audio &amp; subtitles</string>
+    <string name="player_start_over">Start over</string>
+    <string name="player_next_video">Next video</string>
+    <string name="player_open_elsewhere">Open in another app</string>
 </resources>
