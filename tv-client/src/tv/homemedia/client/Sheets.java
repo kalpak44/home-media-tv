@@ -110,6 +110,9 @@ final class Sheets {
         s.card.addView(error, llp(c, -2, -2, 4, 8, 0, 0));
 
         LinearLayout buttons = new LinearLayout(c);
+        // Focused pills grow a little; the row and the card must not clip them.
+        buttons.setClipChildren(false);
+        s.card.setClipChildren(false);
         TextView cancel = Ui.pill(c, c.getString(R.string.cancel), null);
         TextView save = Ui.pill(c, c.getString(R.string.rename), "✓");
         for (TextView t : new TextView[]{cancel, save}) t.setTextSize(13);

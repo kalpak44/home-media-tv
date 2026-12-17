@@ -87,6 +87,11 @@ public class SettingsActivity extends Activity {
         updateHidden();
 
         LinearLayout buttons = new LinearLayout(this);
+        // Focused pills grow a little; the row and the band must not clip them.
+        buttons.setClipChildren(false);
+        buttons.setClipToPadding(false);
+        form.setClipChildren(false);
+        form.setClipToPadding(false);
         TextView test = Ui.pill(this, getString(R.string.test), "◎");
         TextView save = Ui.pill(this, getString(R.string.save), "✓");
         for (TextView t : new TextView[]{test, save}) t.setTextSize(13);
@@ -231,6 +236,8 @@ public class SettingsActivity extends Activity {
         e.setText(value);
         e.setTextSize(15);
         e.setInputType(InputType.TYPE_CLASS_TEXT | variation);
+        // A password field switches to monospace; keep the app's typeface.
+        e.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));
         e.setImeOptions(EditorInfo.IME_ACTION_NEXT);
         e.setPadding(dp(16), 0, dp(16), 0);
         e.setTextColor(Ui.focusColors(Ui.INK, Color.WHITE));

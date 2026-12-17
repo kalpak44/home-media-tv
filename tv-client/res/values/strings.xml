@@ -14,7 +14,7 @@
 
     <string name="settings_eyebrow">SETTINGS</string>
     <string name="settings_title">Server</string>
-    <string name="settings_note">The media-server from this app\'s repository, serving your downloads folder read-only</string>
+    <string name="settings_note">The media-server from this app\'s repository, serving your downloads folder</string>
     <string name="server">Address</string>
     <string name="server_url_hint" translatable="false">http://192.168.1.7:8090</string>
     <string name="token">Access token</string>
