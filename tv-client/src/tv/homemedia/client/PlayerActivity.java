@@ -76,6 +76,10 @@ public class PlayerActivity extends Activity {
     private long seekTarget = -1;
     // Down focuses the bar: Left/Right move the knob, OK jumps there, Back or Up cancels.
     private boolean scrubbing;
+    // A jump the player is still fetching for: shown as the spinner and the target time until
+    // playback is moving from there, since a seek reports no buffering of its own.
+    private long seekPending = -1;
+    private boolean seekCompleted;
     private long scrubPos;
     private GradientDrawable bandBg;
 
@@ -84,7 +88,7 @@ public class PlayerActivity extends Activity {
         @Override public void run() { updateProgress(); Ui.MAIN.postDelayed(this, 500); }
     };
     private final Runnable applySeek = () -> {
-        if (seekTarget >= 0 && prepared) video.seekTo((int) seekTarget);
+        if (seekTarget >= 0 && prepared) jump(seekTarget);
         seekTarget = -1;
         bubble.animate().alpha(0f).setDuration(200).start();
         updateProgress();
@@ -291,7 +295,8 @@ public class PlayerActivity extends Activity {
         hint.setVisibility(View.VISIBLE);
 
         long saved = savedPosition(this, path);
-        if (saved > 0 && saved < p.getDuration() - 30_000) video.seekTo((int) saved);
+        p.setOnSeekCompleteListener(m -> seekCompleted = true);
+        if (saved > 0 && saved < p.getDuration() - 30_000) jump(saved);
         video.start();
         spinner.show(false);
         showOverlay();
@@ -473,6 +478,22 @@ public class PlayerActivity extends Activity {
         updateProgress();
     }
 
+    private void jump(long to) {
+        seekPending = to;
+        seekCompleted = false;
+        video.seekTo((int) to);
+        spinner.show(true);
+    }
+
+    /** Called on every tick: the jump has landed once playback moves past it, or, paused, once seeking completes. */
+    private void checkSeek() {
+        if (seekPending < 0) return;
+        boolean landed = video.isPlaying() ? video.getCurrentPosition() >= seekPending + 250 : seekCompleted;
+        if (!landed) return;
+        seekPending = -1;
+        spinner.show(false);
+    }
+
     // ---------------------------------------------------------------- scrubbing
 
     private void startScrub() {
@@ -503,7 +524,7 @@ public class PlayerActivity extends Activity {
 
     private void endScrub(boolean jump) {
         scrubbing = false;
-        if (jump) video.seekTo((int) scrubPos);
+        if (jump) jump(scrubPos);
         bandBg.setColor(0x1FFFFFFF);
         bandBg.setStroke(dp(1), 0x14FFFFFF);
         bottom.animate().scaleX(1f).scaleY(1f).setDuration(200).start();
@@ -521,7 +542,8 @@ public class PlayerActivity extends Activity {
         clock.setText(DateFormat.getTimeFormat(this).format(new Date()));
         if (!prepared) return;
         long dur = Math.max(1, video.getDuration());
-        long playing = video.getCurrentPosition();
+        checkSeek();
+        long playing = seekPending >= 0 ? seekPending : video.getCurrentPosition();
         long pos = scrubbing ? scrubPos : seekTarget >= 0 ? seekTarget : playing;
         float f = pos / (float) dur;
         bar.set(f, video.getBufferPercentage() / 100f, scrubbing || seekTarget >= 0, scrubbing ? playing / (float) dur : -1);
