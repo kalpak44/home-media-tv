@@ -58,4 +58,21 @@
     <string name="buffering">Loading…</string>
     <string name="cant_play">This player can\'t play the file. Press OK to choose another player</string>
     <string name="open_with">Open with</string>
+
+    <string name="menu_hint">← → ↓</string>
+    <string name="rotate_left">Rotate left</string>
+    <string name="rotate_right">Rotate right</string>
+    <string name="delete">Delete</string>
+    <string name="delete_confirm">OK again\nto delete</string>
+    <string name="read_only">The server is read-only: set MEDIA_WRITE=1 in its stack</string>
+    <string name="write_failed">Couldn\'t save that change on the server</string>
+    <string name="trash_row">Trash · %1$s · kept %2$d days</string>
+    <string name="trash_empty">Trash · empty</string>
+    <string name="trash_read_only">Trash · the server is read-only</string>
+    <string name="trash_confirm">Press OK again to empty the trash</string>
+    <string name="trash_emptied">Trash emptied</string>
+    <plurals name="trash_files">
+        <item quantity="one">%1$d file, %2$s</item>
+        <item quantity="other">%1$d files, %2$s</item>
+    </plurals>
 </resources>

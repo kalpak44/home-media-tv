@@ -30,9 +30,14 @@ just shot browse      # screenshot into shots/
 | `GET /api/raw?path=/x/y.mkv` | The file, with Range support for seeking |
 | `GET /api/thumb?path=/x/y.jpg` | A 480-pixel-wide JPEG |
 | `GET /api/health` | `{ok, version}`, never needs the token |
+| `POST /api/rotate?path=/x.jpg&dir=cw\|ccw` | Turns a JPEG by its EXIF orientation: lossless, usually two bytes in place |
+| `POST /api/trash?path=/x.jpg` | Moves a file into `/.trash`, which listings never show |
+| `GET /api/trash` | `{files, bytes, keepDays, writable}` |
+| `DELETE /api/trash` | Empties the trash now |
 
 With `MEDIA_TOKEN` set, every endpoint but health needs `Authorization: Bearer <token>` or
-`?token=<token>`. It runs on the Docker host as the `media` Portainer stack, published by CI as
+`?token=<token>`. The write endpoints answer 403 unless `MEDIA_WRITE=1` (and the media is
+mounted read-write); the trash empties files older than `MEDIA_TRASH_DAYS` (30) hourly. It runs on the Docker host as the `media` Portainer stack, published by CI as
 `ghcr.io/kalpak44/home-media-tv-server:<short sha>`.
 
 ## TV remote
@@ -45,6 +50,7 @@ With `MEDIA_TOKEN` set, every endpoint but health needs `Authorization: Bearer <
 | Player | OK | Play / pause |
 | Player | Left / Right | Seek 10 s, then 30 s and 60 s while held |
 | Photos | Left / Right | Previous / next photo |
+| Photos | Hold OK (or Menu) | Ring of actions: ← rotate left, → rotate right, ↓ delete (OK twice) |
 
 ## Credits
 

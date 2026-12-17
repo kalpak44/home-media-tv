@@ -64,6 +64,10 @@ func (s *server) render(name string) ([]byte, error) {
 	if cfg.Width*cfg.Height > maxPixels {
 		return nil, errors.New("image too large to thumbnail")
 	}
+	orientation := 1
+	if x, err := readExif(f); err == nil {
+		orientation = x.value
+	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
@@ -74,7 +78,7 @@ func (s *server) render(name string) ([]byte, error) {
 		return nil, err
 	}
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, shrink(src, thumbWidth), &jpeg.Options{Quality: 80}); err != nil {
+	if err := jpeg.Encode(&buf, orient(shrink(src, thumbWidth), orientation), &jpeg.Options{Quality: 80}); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

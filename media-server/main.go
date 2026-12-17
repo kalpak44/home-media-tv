@@ -1,5 +1,6 @@
-// media-server serves one folder of media, read-only, to the TV client: paged folder listings,
-// Range-capable streaming and image thumbnails. Standard library only, one static binary.
+// media-server serves one folder of media to the TV client: paged folder listings,
+// Range-capable streaming and image thumbnails, plus, with MEDIA_WRITE=1, photo rotation and
+// a trash. Standard library only, one static binary.
 package main
 
 import (
@@ -24,9 +25,11 @@ import (
 var version = "dev"
 
 type config struct {
-	root   string
-	listen string
-	token  string
+	root      string
+	listen    string
+	token     string
+	write     bool
+	trashDays int
 }
 
 func main() {
@@ -36,6 +39,9 @@ func main() {
 		root:   env("MEDIA_ROOT", "/media"),
 		listen: env("LISTEN", ":8080"),
 		token:  os.Getenv("MEDIA_TOKEN"),
+		// Rotating photos and moving files to the trash; the mount must be read-write too.
+		write:     os.Getenv("MEDIA_WRITE") == "1",
+		trashDays: atoi(os.Getenv("MEDIA_TRASH_DAYS"), 30, 0, 3650),
 	}
 	if *health {
 		os.Exit(healthcheck(cfg.listen))
@@ -45,37 +51,45 @@ func main() {
 	if err != nil {
 		log.Fatalf("media root %s: %v", cfg.root, err)
 	}
+	s := newServer(root, cfg.token)
+	s.write, s.trashDays = cfg.write, cfg.trashDays
 	srv := &http.Server{
 		Addr:              cfg.listen,
-		Handler:           logRequests(newServer(root, cfg.token).routes()),
+		Handler:           logRequests(s.routes()),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if cfg.write {
+		go s.purgeLoop(ctx.Done())
+	}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
 	}()
-	log.Printf("media-server %s serving %s on %s (token %s)", version, cfg.root, cfg.listen,
-		map[bool]string{true: "required", false: "off"}[cfg.token != ""])
+	log.Printf("media-server %s serving %s on %s (token %s, %s)", version, cfg.root, cfg.listen,
+		map[bool]string{true: "required", false: "off"}[cfg.token != ""],
+		map[bool]string{true: "writable, trash kept " + strconv.Itoa(cfg.trashDays) + " days", false: "read-only"}[cfg.write])
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 }
 
 type server struct {
-	root     *os.Root
-	token    string
-	listings *listingCache
-	thumbs   *thumbCache
+	root      *os.Root
+	token     string
+	write     bool
+	trashDays int
+	listings  *listingCache
+	thumbs    *thumbCache
 }
 
 func newServer(root *os.Root, token string) *server {
-	return &server{root: root, token: token, listings: newListingCache(), thumbs: newThumbCache()}
+	return &server{root: root, token: token, trashDays: 30, listings: newListingCache(), thumbs: newThumbCache()}
 }
 
 func (s *server) routes() http.Handler {
@@ -86,6 +100,7 @@ func (s *server) routes() http.Handler {
 	mux.Handle("GET /api/list", s.auth(s.list))
 	mux.Handle("GET /api/raw", s.auth(s.raw))
 	mux.Handle("GET /api/thumb", s.auth(s.thumb))
+	s.writeRoutes(mux)
 	return mux
 }
 

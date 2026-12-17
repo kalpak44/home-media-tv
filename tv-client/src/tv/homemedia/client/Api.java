@@ -46,6 +46,17 @@ final class Api {
     static final int SORT_NAME = 0, SORT_DATE = 1, SORT_SIZE = 2;
     private static final String[] SORTS = {"name", "date", "size"};
 
+    /** The server is read-only: its stack has no MEDIA_WRITE=1, or the mount is read-only. */
+    static final class ReadOnlyException extends IOException {
+        ReadOnlyException() { super("read-only"); }
+    }
+
+    static final class TrashInfo {
+        int files, keepDays;
+        long bytes;
+        boolean writable;
+    }
+
     /** The server answered, but refused the token. */
     static final class AuthException extends IOException {
         AuthException() { super("unauthorized"); }
@@ -130,13 +141,53 @@ final class Api {
     }
 
     private static String get(String url, String token) throws IOException {
+        return send("GET", url, token);
+    }
+
+    private static String send(String method, String url, String token) throws IOException {
         HttpURLConnection c = open(url);
+        c.setRequestMethod(method);
         if (!token.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + token);
         int code = c.getResponseCode();
         if (code == 200) return new String(bytes(c), StandardCharsets.UTF_8);
-        Log.w(TAG, "GET " + url + " -> HTTP " + code);
+        Log.w(TAG, method + " " + url + " -> HTTP " + code);
         if (code == 401) throw new AuthException();
+        if (code == 403) throw new ReadOnlyException();
         throw new IOException("HTTP " + code);
+    }
+
+    private String call(String method, String endpoint, String path) throws IOException {
+        Uri.Builder b = Uri.parse(server + endpoint).buildUpon();
+        if (path != null) b.appendQueryParameter("path", path);
+        return send(method, b.build().toString(), token);
+    }
+
+    /** Turns a JPEG a quarter by its EXIF orientation; the pixels are never re-encoded. */
+    void rotate(String path, boolean clockwise) throws IOException {
+        call("POST", "/api/rotate?dir=" + (clockwise ? "cw" : "ccw"), path);
+    }
+
+    /** Moves a file into the server's trash, which empties itself after a while. */
+    void trash(String path) throws IOException {
+        call("POST", "/api/trash", path);
+    }
+
+    TrashInfo trashInfo() throws IOException {
+        try {
+            JSONObject o = new JSONObject(call("GET", "/api/trash", null));
+            TrashInfo t = new TrashInfo();
+            t.files = o.optInt("files");
+            t.bytes = o.optLong("bytes");
+            t.keepDays = o.optInt("keepDays");
+            t.writable = o.optBoolean("writable");
+            return t;
+        } catch (org.json.JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    void emptyTrash() throws IOException {
+        call("DELETE", "/api/trash", null);
     }
 
     /** Streamable URL for a player, which can't send headers, so the token rides in the query. */

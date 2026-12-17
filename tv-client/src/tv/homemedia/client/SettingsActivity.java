@@ -22,7 +22,9 @@ import java.util.Locale;
 public class SettingsActivity extends Activity {
 
     private EditText url, token;
-    private TextView hiddenRow, result;
+    private TextView hiddenRow, result, trashRow;
+    private boolean trashConfirm;
+    private Api.TrashInfo trash;
     private boolean hidden;
     private Api api;
 
@@ -103,6 +105,10 @@ public class SettingsActivity extends Activity {
             Toast.makeText(this, R.string.cleared, Toast.LENGTH_SHORT).show();
         });
 
+        trashRow = row(form, "", this::onTrash);
+        trashRow.setOnFocusChangeListener((v, has) -> { if (!has && trashConfirm) { trashConfirm = false; showTrash(); } });
+        loadTrash();
+
         test.setOnClickListener(v -> runTest());
         save.setOnClickListener(v -> {
             Api.save(this, url.getText().toString(), token(), hidden);
@@ -151,6 +157,60 @@ public class SettingsActivity extends Activity {
                 if (isDestroyed()) return;
                 result.setTextColor(good ? Ui.GREEN : Ui.RED);
                 result.setText(m);
+            });
+        });
+    }
+
+    private void loadTrash() {
+        trashRow.setText("🗑   …");
+        Api current = new Api(this);
+        Ui.IO.execute(() -> {
+            Api.TrashInfo t = null;
+            try {
+                t = current.trashInfo();
+            } catch (IOException ignored) { }
+            Api.TrashInfo info = t;
+            Ui.MAIN.post(() -> {
+                if (isDestroyed()) return;
+                trash = info;
+                showTrash();
+            });
+        });
+    }
+
+    private void showTrash() {
+        String text;
+        if (trash == null) text = getString(R.string.trash_empty);
+        else if (!trash.writable) text = getString(R.string.trash_read_only);
+        else if (trash.files == 0) text = getString(R.string.trash_empty);
+        else text = getString(R.string.trash_row, getResources().getQuantityString(R.plurals.trash_files,
+                trash.files, trash.files, Ui.size(trash.bytes)), trash.keepDays);
+        trashRow.setText("🗑   " + (trashConfirm ? getString(R.string.trash_confirm) : text));
+        trashRow.setTextColor(trashConfirm ? Ui.focusColors(Ui.RED, Ui.RED) : Ui.focusColors(Ui.INK, Color.WHITE));
+    }
+
+    /** Empties the server's trash now, after a second OK; it also empties itself after a while. */
+    private void onTrash() {
+        if (trash == null || !trash.writable || trash.files == 0) return;
+        if (!trashConfirm) {
+            trashConfirm = true;
+            showTrash();
+            return;
+        }
+        trashConfirm = false;
+        Api current = new Api(this);
+        Ui.IO.execute(() -> {
+            boolean ok = true;
+            try {
+                current.emptyTrash();
+            } catch (IOException e) {
+                ok = false;
+            }
+            boolean done = ok;
+            Ui.MAIN.post(() -> {
+                if (isDestroyed()) return;
+                Toast.makeText(this, done ? R.string.trash_emptied : R.string.write_failed, Toast.LENGTH_SHORT).show();
+                loadTrash();
             });
         });
     }

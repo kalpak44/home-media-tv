@@ -85,9 +85,9 @@ codecs:
 
 # --- Media server ---------------------------------------------------------------------
 
-# Run the server from source against a folder (default: media-server/sample)
+# Run the server from source, writable, against a folder (default: media-server/sample)
 server dir="media-server/sample" port="8090":
-    cd media-server && MEDIA_ROOT="$(cd .. && cd '{{dir}}' && pwd)" LISTEN=":{{port}}" go run .
+    cd media-server && MEDIA_ROOT="$(cd .. && cd '{{dir}}' && pwd)" LISTEN=":{{port}}" MEDIA_WRITE=1 go run .
 
 # Vet and test the server
 server-test:

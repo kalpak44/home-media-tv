@@ -11,8 +11,11 @@ services:
     ports:
       - "${MEDIA_PORT:-8090}:8080"
     volumes:
-      - "${MEDIA_DIR:-./sample}:/media:ro"
+      # Read-write so photos can be rotated and trashed; drop to :ro with MEDIA_WRITE=0.
+      - "${MEDIA_DIR:-./sample}:/media"
     environment:
+      MEDIA_WRITE: "${MEDIA_WRITE:-1}"
+      MEDIA_TRASH_DAYS: "${MEDIA_TRASH_DAYS:-30}"
       # Empty serves the LAN without a token; set one and enter it in the TV's Settings.
       MEDIA_TOKEN: "${MEDIA_TOKEN:-}"
     read_only: true

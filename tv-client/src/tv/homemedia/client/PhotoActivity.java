@@ -10,6 +10,9 @@ import android.util.SparseArray;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
+import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 import android.view.animation.PathInterpolator;
@@ -17,17 +20,21 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Full-screen photos from the folder. Left/Right slides the next one in from that side while
  * the current one recedes; the photo on screen drifts slowly, and its neighbours are fetched
- * ahead so a switch never waits on the network.
+ * ahead so a switch never waits on the network. Holding OK opens a ring of actions: rotate
+ * left, rotate right, and delete, which moves the photo to the server's trash.
  */
 public class PhotoActivity extends Activity {
 
@@ -37,7 +44,14 @@ public class PhotoActivity extends Activity {
 
     private ArrayList<String> paths, names;
     private int index = -1, want;
+    // Writes for one photo must land in order, or two quick turns could race on the file.
+    private static final ExecutorService WRITES = Executors.newSingleThreadExecutor();
+
     private ImageView front, back;
+    private FrameLayout root;
+    private RadialMenu menu;
+    private boolean animating;
+    private int gen; // bumped when the list changes, so stale fetches are dropped
     private TextView caption, loading;
     private Api api;
     private int maxW, maxH;
@@ -58,7 +72,7 @@ public class PhotoActivity extends Activity {
                 View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         back = layer();
         front = layer();
@@ -97,17 +111,24 @@ public class PhotoActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
+        if (menu != null && menu.showing()) return menu.onKey(code, e);
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_MEDIA_REWIND:
-                if (want > 0) go(want - 1);
+                if (want > 0 && !animating) go(want - 1);
                 return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
-                if (want < paths.size() - 1) go(want + 1);
+                if (want < paths.size() - 1 && !animating) go(want + 1);
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
+                // Tracked so a hold becomes onKeyLongPress; a short press shows the caption on release.
+                if (e.getRepeatCount() == 0) e.startTracking();
+                return true;
+            case KeyEvent.KEYCODE_MENU:
+                openMenu();
+                return true;
             case KeyEvent.KEYCODE_DPAD_UP:
             case KeyEvent.KEYCODE_DPAD_DOWN:
                 showCaption(want);
@@ -115,6 +136,156 @@ public class PhotoActivity extends Activity {
             default:
                 return super.onKeyDown(code, e);
         }
+    }
+
+    @Override
+    public boolean onKeyLongPress(int code, KeyEvent e) {
+        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+            openMenu();
+            return true;
+        }
+        return super.onKeyLongPress(code, e);
+    }
+
+    @Override
+    public boolean onKeyUp(int code, KeyEvent e) {
+        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+            boolean wasHold = (e.getFlags() & KeyEvent.FLAG_CANCELED_LONG_PRESS) != 0;
+            if (!wasHold && !e.isCanceled() && (menu == null || !menu.showing())) showCaption(want);
+            return true;
+        }
+        return super.onKeyUp(code, e);
+    }
+
+    // ---------------------------------------------------------------- actions
+
+    private void openMenu() {
+        if (index < 0 || index != want || animating || (menu != null && menu.showing())) return;
+        menu = new RadialMenu(this, getString(R.string.menu_hint), getString(R.string.delete_confirm));
+        String name = names.get(index).toLowerCase(Locale.ROOT);
+        if (name.endsWith(".jpg") || name.endsWith(".jpeg")) {
+            menu.add(KeyEvent.KEYCODE_DPAD_LEFT, R.drawable.ic_rotate_left, getString(R.string.rotate_left), false,
+                    () -> rotate(false));
+            menu.add(KeyEvent.KEYCODE_DPAD_RIGHT, R.drawable.ic_rotate_right, getString(R.string.rotate_right), false,
+                    () -> rotate(true));
+        }
+        menu.add(KeyEvent.KEYCODE_DPAD_DOWN, R.drawable.ic_delete, getString(R.string.delete), true, this::delete);
+        caption.animate().alpha(0f).setDuration(150).start();
+        menu.show(root);
+    }
+
+    /**
+     * Turns the photo on screen at once and saves in the background: the view rotates and
+     * rescales to fit the new shape, then swaps to a turned bitmap so the drift carries on.
+     */
+    private void rotate(boolean cw) {
+        int i = index;
+        Bitmap bm = ready.get(i);
+        if (bm == null) return;
+        ImageView v = front;
+        float w = bm.getWidth(), h = bm.getHeight();
+        float k = Math.min(maxW / h, maxH / w) / Math.min(maxW / w, maxH / h);
+        animating = true;
+        v.animate().cancel();
+        v.animate().rotation(cw ? 90 : -90).scaleX(k).scaleY(k).translationX(0).alpha(1f)
+                .setDuration(420).setStartDelay(0).setInterpolator(new PathInterpolator(0.3f, 0f, 0f, 1f))
+                .withEndAction(() -> {
+                    Bitmap turned = turn(bm, cw ? 90 : -90);
+                    ready.put(i, turned);
+                    v.setImageBitmap(turned);
+                    v.setRotation(0);
+                    v.setScaleX(1f);
+                    v.setScaleY(1f);
+                    animating = false;
+                    drift(v);
+                }).start();
+
+        String path = paths.get(i);
+        int g = gen;
+        WRITES.execute(() -> {
+            try {
+                api.rotate(path, cw);
+            } catch (IOException err) {
+                Log.w(Api.TAG, "rotate " + path + " failed", err);
+                Ui.MAIN.post(() -> {
+                    if (isDestroyed() || g != gen) return;
+                    // Undo on screen what the server refused.
+                    Bitmap shown = ready.get(i);
+                    if (shown != null && !animating) {
+                        Bitmap back = turn(shown, cw ? -90 : 90);
+                        ready.put(i, back);
+                        if (i == index) front.setImageBitmap(back);
+                    }
+                    message(err);
+                });
+            }
+        });
+    }
+
+    /** The photo drops away and the next one takes its place; it goes to the server's trash. */
+    private void delete() {
+        int i = index;
+        String path = paths.get(i);
+        ImageView v = front;
+        animating = true;
+        v.animate().cancel();
+        v.animate().translationY(maxH * 0.3f).scaleX(0.6f).scaleY(0.6f).rotation(-6).alpha(0f)
+                .setDuration(420).setStartDelay(0).setInterpolator(new AccelerateInterpolator(1.5f))
+                .withEndAction(() -> animating = false).start();
+        WRITES.execute(() -> {
+            IOException failure = null;
+            try {
+                api.trash(path);
+            } catch (IOException err) {
+                Log.w(Api.TAG, "trash " + path + " failed", err);
+                failure = err;
+            }
+            IOException f = failure;
+            Ui.MAIN.post(() -> {
+                if (isDestroyed()) return;
+                if (f != null) {
+                    // It stays: bring it back up.
+                    v.animate().cancel();
+                    v.animate().translationY(0).scaleX(1f).scaleY(1f).rotation(0).alpha(1f)
+                            .setDuration(380).setInterpolator(new DecelerateInterpolator(2f))
+                            .withEndAction(() -> { animating = false; drift(v); }).start();
+                    message(f);
+                    return;
+                }
+                removed(i);
+            });
+        });
+    }
+
+    private void removed(int i) {
+        paths.remove(i);
+        names.remove(i);
+        gen++;
+        ready.clear();
+        fetching.clear();
+        if (paths.isEmpty()) {
+            finish();
+            return;
+        }
+        // The next photo slides in from the right; after the last one, the previous from the left.
+        int next = Math.min(i, paths.size() - 1);
+        index = next == i ? i - 1 : i;
+        want = next;
+        go(next);
+    }
+
+    private void message(IOException err) {
+        int text = err instanceof Api.ReadOnlyException ? R.string.read_only : R.string.write_failed;
+        caption.setText(text);
+        caption.animate().alpha(1f).setDuration(200).start();
+        Ui.MAIN.removeCallbacks(hideCaption);
+        Ui.MAIN.postDelayed(hideCaption, 5000);
+    }
+
+    private static Bitmap turn(Bitmap bm, int degrees) {
+        Matrix m = new Matrix();
+        m.setRotate(degrees);
+        return Bitmap.createBitmap(bm, 0, 0, bm.getWidth(), bm.getHeight(), m, true);
     }
 
     /** Asks for photo `i`; it slides in as soon as it is decoded, which is at once if preloaded. */
@@ -155,6 +326,8 @@ public class PhotoActivity extends Activity {
         in.animate().cancel();
 
         in.setImageBitmap(bm);
+        in.setRotation(0);
+        in.setTranslationY(0);
         in.setTranslationX(dir * w * 0.22f);
         in.setScaleX(dir == 0 ? 1.04f : 1.08f);
         in.setScaleY(dir == 0 ? 1.04f : 1.08f);
@@ -186,6 +359,7 @@ public class PhotoActivity extends Activity {
     private void fetch(int i) {
         if (ready.get(i) != null || !fetching.add(i)) return;
         String url = api.rawUrl(paths.get(i));
+        int g = gen;
         Ui.IO.execute(() -> {
             Bitmap bm = null;
             try {
@@ -198,6 +372,7 @@ public class PhotoActivity extends Activity {
             }
             Bitmap b = bm;
             Ui.MAIN.post(() -> {
+                if (g != gen) return; // the list changed under this fetch
                 fetching.remove(i);
                 if (isDestroyed() || b == null) return;
                 if (Math.abs(i - want) <= 1) ready.put(i, b);
@@ -216,7 +391,31 @@ public class PhotoActivity extends Activity {
         o = new BitmapFactory.Options();
         o.inSampleSize = sample;
         o.inPreferredConfig = Bitmap.Config.RGB_565;
-        return BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        Bitmap bm = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        return bm == null ? null : oriented(bm, data);
+    }
+
+    /** BitmapFactory ignores EXIF; this applies the orientation a rotation writes. */
+    private static Bitmap oriented(Bitmap bm, byte[] data) {
+        int o;
+        try {
+            o = new ExifInterface(new ByteArrayInputStream(data))
+                    .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+        } catch (IOException e) {
+            return bm;
+        }
+        Matrix m = new Matrix();
+        switch (o) {
+            case ExifInterface.ORIENTATION_FLIP_HORIZONTAL: m.setScale(-1, 1); break;
+            case ExifInterface.ORIENTATION_ROTATE_180: m.setRotate(180); break;
+            case ExifInterface.ORIENTATION_FLIP_VERTICAL: m.setScale(1, -1); break;
+            case ExifInterface.ORIENTATION_TRANSPOSE: m.setRotate(90); m.postScale(-1, 1); break;
+            case ExifInterface.ORIENTATION_ROTATE_90: m.setRotate(90); break;
+            case ExifInterface.ORIENTATION_TRANSVERSE: m.setRotate(-90); m.postScale(-1, 1); break;
+            case ExifInterface.ORIENTATION_ROTATE_270: m.setRotate(-90); break;
+            default: return bm;
+        }
+        return Bitmap.createBitmap(bm, 0, 0, bm.getWidth(), bm.getHeight(), m, true);
     }
 
     private void showCaption(int i) {

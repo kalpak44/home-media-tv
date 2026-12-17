@@ -88,7 +88,7 @@ func read(root *os.Root, dir, sortBy string, hidden bool) (*listing, error) {
 	l := &listing{items: make([]item, 0, len(entries)), at: time.Now()}
 	for _, e := range entries {
 		name := e.Name()
-		if !hidden && strings.HasPrefix(name, ".") {
+		if (!hidden && strings.HasPrefix(name, ".")) || (dir == "." && name == trashDir) {
 			continue
 		}
 		p := path.Join(base, name)
