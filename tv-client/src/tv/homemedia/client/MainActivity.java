@@ -137,7 +137,7 @@ public class MainActivity extends Activity {
         }
         if (browsing && code == KeyEvent.KEYCODE_MENU) {
             Api.Item it = selected();
-            if (it != null && !it.dir) openWith(it);
+            if (it != null) openFileMenu(it);
             return true;
         }
         return super.onKeyDown(code, e);
@@ -521,8 +521,9 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- file actions
 
     private void openFileMenu(Api.Item it) {
-        menu = new RadialMenu(this, getString(R.string.menu_hint), getString(R.string.delete_confirm))
-                .add(KeyEvent.KEYCODE_DPAD_LEFT, R.drawable.ic_edit, getString(R.string.rename), false, () -> showRename(it))
+        menu = new RadialMenu(this, getString(R.string.menu_hint), getString(R.string.delete_confirm));
+        if (!it.dir) menu.add(KeyEvent.KEYCODE_DPAD_UP, R.drawable.ic_video, getString(R.string.open_with), false, () -> openWith(it));
+        menu.add(KeyEvent.KEYCODE_DPAD_LEFT, R.drawable.ic_edit, getString(R.string.rename), false, () -> showRename(it))
                 .add(KeyEvent.KEYCODE_DPAD_RIGHT, R.drawable.ic_info, getString(R.string.info), false, () -> showInfo(it))
                 .add(KeyEvent.KEYCODE_DPAD_DOWN, R.drawable.ic_delete, getString(R.string.delete), true, () -> trash(it));
         menu.show(root);

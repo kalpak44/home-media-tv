@@ -153,7 +153,7 @@ final class Sheets {
 
     /** Everything known about a file: what the listing says, then what its own header says. */
     static Sheet info(Context c, Api api, Api.Item it, String folderTitle) {
-        Sheet s = new Sheet(c, 980);
+        Sheet s = new Sheet(c, 820);
         LinearLayout body = new LinearLayout(c);
         s.card.addView(body);
 
@@ -237,7 +237,7 @@ final class Sheets {
             int h = x.getAttributeInt(ExifInterface.TAG_PIXEL_Y_DIMENSION, x.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0));
             if (w > 0 && h > 0) out.add(new String[]{c.getString(R.string.meta_dimensions),
                     w + " × " + h + "  ·  " + String.format(Locale.getDefault(), "%.1f MP", w * h / 1e6)});
-            put(out, c.getString(R.string.meta_taken), x.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL));
+            put(out, c.getString(R.string.meta_taken), taken(c, x.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)));
             String camera = join(x.getAttribute(ExifInterface.TAG_MAKE), x.getAttribute(ExifInterface.TAG_MODEL));
             put(out, c.getString(R.string.meta_camera), camera);
             List<String> shot = new ArrayList<>();
@@ -319,6 +319,17 @@ final class Sheets {
                 k.animate().alpha(1f).setDuration(250).start();
                 v.animate().alpha(1f).setDuration(250).start();
             }
+        }
+    }
+
+    /** EXIF writes "2026:08:02 18:53:18"; shown in the TV's own date and time format. */
+    private static String taken(Context c, String exif) {
+        if (exif == null) return null;
+        try {
+            java.util.Date d = new java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.ROOT).parse(exif);
+            return Ui.date(d.getTime()) + "  " + android.text.format.DateFormat.getTimeFormat(c).format(d);
+        } catch (java.text.ParseException e) {
+            return exif;
         }
     }
 

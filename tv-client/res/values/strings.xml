@@ -48,10 +48,10 @@
     <string name="kind_audio">Audio</string>
     <string name="kind_image">Photo</string>
     <string name="kind_other">File</string>
-    <string name="hint_folder">OK to open</string>
-    <string name="hint_play">OK to play · Menu for other players</string>
-    <string name="hint_view">OK to view</string>
-    <string name="hint_other">Menu to open with another app</string>
+    <string name="hint_folder">OK to open · hold OK for more</string>
+    <string name="hint_play">OK to play · hold OK for more</string>
+    <string name="hint_view">OK to view · hold OK for more</string>
+    <string name="hint_other">Hold OK to open with another app</string>
     <string name="resume_at">Resume from %1$s</string>
     <string name="no_app">No app on this TV can open this file</string>
 
@@ -67,7 +67,7 @@
     <string name="cant_play">This player can\'t play the file. Press OK to choose another player</string>
     <string name="open_with">Open with</string>
 
-    <string name="menu_hint">← → ↓</string>
+    <string name="menu_hint">Choose with\nthe arrows</string>
     <string name="rename">Rename</string>
     <string name="renaming">Renaming…</string>
     <string name="rename_file">RENAME FILE</string>
