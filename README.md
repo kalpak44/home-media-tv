@@ -45,3 +45,10 @@ With `MEDIA_TOKEN` set, every endpoint but health needs `Authorization: Bearer <
 | Player | OK | Play / pause |
 | Player | Left / Right | Seek 10 s, then 30 s and 60 s while held |
 | Photos | Left / Right | Previous / next photo |
+
+## Credits
+
+The TV client's backdrop is *Cirrus front over Austnesfjorden, Lofoten* by Ximonic (Simo
+Räsänen), CC BY-SA 3.0, via
+[Wikimedia Commons](https://commons.wikimedia.org/wiki/File%3ACirrus_front_over_Austnesfjorden%2C_Austv%C3%A5g%C3%B8ya%2C_Lofoten%2C_Norway%2C_2015_April.jpg).
+`tools/tv.py` is adapted from tv-home's (MIT, Copyright (c) 2026 Mihir Gupta).
