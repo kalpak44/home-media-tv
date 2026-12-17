@@ -1,0 +1,11 @@
+<!-- TV banner source, rendered to res/drawable-xhdpi/banner.png by `just banner`.
+     Laid out like the launcher's other wordmark tiles: the mark on the left, the name beside it. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <rect width="640" height="360" fill="#1F1F22"/>
+  <g transform="translate(82 121)">
+    <path fill="#FFFFFF" d="M12,0 h46 l16,16 h64 c6.6,0 12,5.4 12,12 v78 c0,6.6 -5.4,12 -12,12 h-126 c-6.6,0 -12,-5.4 -12,-12 v-94 c0,-6.6 5.4,-12 12,-12z"/>
+    <path fill="#1F1F22" d="M60,42 v54 l44,-27 z"/>
+  </g>
+  <text x="266" y="214" font-family="Helvetica Neue" font-weight="300" font-size="94"
+        letter-spacing="3" fill="#F2F2F2">MEDIA</text>
+</svg>

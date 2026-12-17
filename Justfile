@@ -30,6 +30,10 @@ probe:
 
 # --- TV client ------------------------------------------------------------------------
 
+# Re-render the TV banner from tv-client/art/banner.svg (needs rsvg-convert)
+banner:
+    rsvg-convert -w 640 -h 360 tv-client/art/banner.svg -o tv-client/res/drawable-xhdpi/banner.png
+
 # Build the APK; server defaults come from tv-client/.env, the environment or Vault
 build:
     tv-client/build.sh

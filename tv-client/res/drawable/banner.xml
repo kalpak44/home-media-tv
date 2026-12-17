@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 320x180 TV banner: a blue folder holding a play button on the launcher's dark card. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="320dp" android:height="180dp" android:viewportWidth="320" android:viewportHeight="180">
-    <path android:fillColor="#FF1C1C1E" android:pathData="M0,0h320v180h-320z" />
-    <path android:fillColor="#FF0A84FF"
-        android:pathData="M128,46h22l10,10h32c5.5,0 10,4.5 10,10v58c0,5.5 -4.5,10 -10,10h-64c-5.5,0 -10,-4.5 -10,-10v-68c0,-5.5 4.5,-10 10,-10z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M151,78v36l29,-18z" />
-</vector>
