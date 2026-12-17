@@ -216,3 +216,35 @@ func TestReadOnlyRefusesWrites(t *testing.T) {
 		}
 	}
 }
+
+func TestRenameStaysInItsFolder(t *testing.T) {
+	h, _, dir := writable(t, map[string][]byte{"a.mkv": []byte("x"), "b.mkv": []byte("y")})
+	rec := post(t, h, "/api/rename?path=/a.mkv&name=Film%202026.mkv")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"/Film 2026.mkv"`) {
+		t.Fatalf("rename: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "Film 2026.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"../x.mkv", "sub/x.mkv", ".hidden", "", "..", "a%00b"} {
+		if rec := post(t, h, "/api/rename?path=/b.mkv&name="+bad); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%q: %d", bad, rec.Code)
+		}
+	}
+	if rec := post(t, h, "/api/rename?path=/b.mkv&name=Film%202026.mkv"); rec.Code != http.StatusConflict {
+		t.Fatalf("overwrite: %d", rec.Code)
+	}
+}
+
+func TestTrashTakesFolders(t *testing.T) {
+	h, _, dir := writable(t, nil)
+	if err := os.MkdirAll(filepath.Join(dir, "Season 1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if rec := post(t, h, "/api/trash?path=/Season%201"); rec.Code != http.StatusOK {
+		t.Fatalf("trash folder: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := post(t, h, "/api/trash?path=/"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("trash root: %d", rec.Code)
+	}
+}

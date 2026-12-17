@@ -44,7 +44,9 @@ import java.util.Locale;
 public class MainActivity extends Activity {
 
     private Api api;
-    private FrameLayout page;
+    private FrameLayout root, page;
+    private RadialMenu menu;
+    private Sheets.Sheet sheet;
     private View glow;
     private int glowColor = Ui.BLUE;
     private ValueAnimator glowAnim;
@@ -77,7 +79,7 @@ public class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         Ui.backdrop(this, root);
         glow = new View(this);
@@ -103,6 +105,15 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        // The ring is modal: every key goes to it, and the held OK that opened it is ignored.
+        if (menu != null && menu.showing()) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) menu.onKey(e.getKeyCode(), e);
+            return true;
+        }
+        if (sheet != null && e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (e.getAction() == KeyEvent.ACTION_UP) sheet.dismiss();
+            return true;
+        }
         if (browsing && failed && e.getAction() == KeyEvent.ACTION_DOWN && isOk(e.getKeyCode())) {
             if (needsSettings) startActivity(new Intent(this, SettingsActivity.class));
             else load(path, null);
@@ -227,6 +238,11 @@ public class MainActivity extends Activity {
             @Override public void onNothingSelected(AdapterView<?> p) { }
         });
         list.setOnItemClickListener((p, v, pos, id) -> { if (pos < items.size()) open(items.get(pos)); });
+        // Holding OK on a row opens the ring: rename, info, delete.
+        list.setOnItemLongClickListener((p, v, pos, id) -> {
+            if (pos < items.size()) openFileMenu(items.get(pos));
+            return true;
+        });
         bandBox.addView(list, new FrameLayout.LayoutParams(-1, -1));
 
         status = Ui.text(this, 13, "sans-serif-light", 0xB3FFFFFF);
@@ -502,6 +518,76 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------------------------------------------------------------- file actions
+
+    private void openFileMenu(Api.Item it) {
+        menu = new RadialMenu(this, getString(R.string.menu_hint), getString(R.string.delete_confirm))
+                .add(KeyEvent.KEYCODE_DPAD_LEFT, R.drawable.ic_edit, getString(R.string.rename), false, () -> showRename(it))
+                .add(KeyEvent.KEYCODE_DPAD_RIGHT, R.drawable.ic_info, getString(R.string.info), false, () -> showInfo(it))
+                .add(KeyEvent.KEYCODE_DPAD_DOWN, R.drawable.ic_delete, getString(R.string.delete), true, () -> trash(it));
+        menu.show(root);
+    }
+
+    /** Shows a sheet and keeps the browser behind it out of the D-pad's reach until it closes. */
+    private void showSheet(Sheets.Sheet s) {
+        sheet = s;
+        page.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        s.onDismiss = () -> {
+            sheet = null;
+            page.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            list.requestFocus();
+        };
+        s.show(root);
+    }
+
+    private void showRename(Api.Item it) {
+        String[] renamed = new String[1];
+        showSheet(Sheets.rename(this, it, name -> {
+            try {
+                renamed[0] = api.rename(it.path, name);
+                PlayerActivity.movePosition(this, it.path, renamed[0]);
+                return null;
+            } catch (Api.ReadOnlyException e) {
+                return getString(R.string.read_only);
+            } catch (IOException e) {
+                String m = String.valueOf(e.getMessage());
+                return getString(m.contains("409") ? R.string.name_taken : m.contains("400") ? R.string.name_bad : R.string.write_failed);
+            }
+        }, () -> load(path, renamed[0])));
+    }
+
+    private void showInfo(Api.Item it) {
+        showSheet(Sheets.info(this, api, it, path.equals("/") ? getString(R.string.root) : path));
+    }
+
+    /** Moves it to the server's trash, then lands on the row that took its place. */
+    private void trash(Api.Item it) {
+        int pos = items.indexOf(it);
+        String neighbour = pos + 1 < items.size() ? items.get(pos + 1).path : pos > 0 ? items.get(pos - 1).path : null;
+        View row = list.getChildAt(pos - list.getFirstVisiblePosition());
+        if (row != null) row.animate().alpha(0f).translationX(-dp(40)).setDuration(260).start();
+        Ui.IO.execute(() -> {
+            IOException failure = null;
+            try {
+                api.trash(it.path);
+            } catch (IOException e) {
+                failure = e;
+            }
+            IOException f = failure;
+            Ui.MAIN.post(() -> {
+                if (isDestroyed()) return;
+                if (f != null) {
+                    if (row != null) row.animate().alpha(1f).translationX(0).setDuration(200).start();
+                    Toast.makeText(this, f instanceof Api.ReadOnlyException ? R.string.read_only : R.string.write_failed,
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                PlayerActivity.movePosition(this, it.path, "");
+                load(path, neighbour);
+            });
+        });
+    }
+
     // ---------------------------------------------------------------- opening
 
     private void open(Api.Item it) {
@@ -509,11 +595,20 @@ public class MainActivity extends Activity {
         switch (it.type) {
             case "video":
             case "audio":
+                // The rest of the folder's videos (or songs) play on as Up next; its .srt files
+                // are offered as subtitles.
+                ArrayList<String> queue = new ArrayList<>(), queueNames = new ArrayList<>(), subs = new ArrayList<>();
+                for (Api.Item x : items) {
+                    if (x.type.equals(it.type)) { queue.add(x.path); queueNames.add(x.name); }
+                    if (".srt".equals(x.ext)) subs.add(x.path);
+                }
                 startActivity(new Intent(this, PlayerActivity.class)
-                        .putExtra(PlayerActivity.EXTRA_PATH, it.path)
-                        .putExtra(PlayerActivity.EXTRA_NAME, it.name)
-                        .putExtra(PlayerActivity.EXTRA_AUDIO, "audio".equals(it.type))
-                        .putExtra(PlayerActivity.EXTRA_MIME, Api.mime(it)));
+                        .putStringArrayListExtra(PlayerActivity.EXTRA_QUEUE, queue)
+                        .putStringArrayListExtra(PlayerActivity.EXTRA_NAMES, queueNames)
+                        .putStringArrayListExtra(PlayerActivity.EXTRA_SUBS, subs)
+                        .putExtra(PlayerActivity.EXTRA_INDEX, queue.indexOf(it.path))
+                        .putExtra(PlayerActivity.EXTRA_FOLDER, path.equals("/") ? getString(R.string.root) : title.getText().toString())
+                        .putExtra(PlayerActivity.EXTRA_AUDIO, "audio".equals(it.type)));
                 return;
             case "image":
                 ArrayList<String> paths = new ArrayList<>(), names = new ArrayList<>();

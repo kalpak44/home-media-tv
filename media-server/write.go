@@ -11,15 +11,16 @@ import (
 	"time"
 )
 
-// Writes are off unless MEDIA_WRITE=1, and even then limited to two things: turning a JPEG
-// by its orientation tag, and moving a file into the trash. Nothing is ever erased outright
-// except by the trash's own clean-up.
+// Writes are off unless MEDIA_WRITE=1, and even then limited to three things: turning a JPEG
+// by its orientation tag, renaming within a folder, and moving into the trash. Nothing is
+// ever erased outright except by the trash's own clean-up.
 
 const trashDir = ".trash"
 
 func (s *server) writeRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/rotate", s.auth(s.writable(s.rotate)))
 	mux.Handle("POST /api/trash", s.auth(s.writable(s.trash)))
+	mux.Handle("POST /api/rename", s.auth(s.writable(s.rename)))
 	mux.Handle("GET /api/trash", s.auth(s.trashInfo))
 	mux.Handle("DELETE /api/trash", s.auth(s.writable(s.emptyTrash)))
 }
@@ -97,7 +98,7 @@ func (s *server) replace(name string, data []byte, perm fs.FileMode) error {
 	return nil
 }
 
-// POST /api/trash?path=/x.jpg moves the file to /.trash, which listings never show.
+// POST /api/trash?path=/x.jpg moves a file or folder to /.trash, which listings never show.
 func (s *server) trash(w http.ResponseWriter, r *http.Request) {
 	name, err := clean(r.URL.Query().Get("path"))
 	if err != nil || name == "." || inTrash(name) {
@@ -109,10 +110,7 @@ func (s *server) trash(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	if st.IsDir() {
-		http.Error(w, "folders are not trashed", http.StatusBadRequest)
-		return
-	}
+	_ = st
 	if err := s.root.MkdirAll(trashDir, 0o755); err != nil {
 		fail(w, err)
 		return
@@ -209,4 +207,41 @@ func (s *server) purgeLoop(done <-chan struct{}) {
 
 func inTrash(name string) bool {
 	return name == trashDir || strings.HasPrefix(name, trashDir+"/")
+}
+
+// POST /api/rename?path=/a/old.mkv&name=new.mkv renames in place; it never moves between
+// folders, so a typo cannot send a file somewhere the TV cannot see.
+func (s *server) rename(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	name, err := clean(q.Get("path"))
+	if err != nil || name == "." || inTrash(name) {
+		http.Error(w, "bad path", http.StatusBadRequest)
+		return
+	}
+	to := strings.TrimSpace(q.Get("name"))
+	if to == "" || to == "." || to == ".." || strings.ContainsAny(to, "/\\\x00") ||
+		strings.HasPrefix(to, ".") || len(to) > 255 {
+		http.Error(w, "that name is not allowed", http.StatusBadRequest)
+		return
+	}
+	if _, err := s.root.Stat(name); err != nil {
+		fail(w, err)
+		return
+	}
+	dest := path.Join(path.Dir(name), to)
+	if dest == name {
+		writeJSON(w, map[string]any{"path": "/" + dest})
+		return
+	}
+	// A rename that only changes case is the same file on a case-insensitive disk.
+	if _, err := s.root.Lstat(dest); err == nil && !strings.EqualFold(dest, name) {
+		http.Error(w, "a file with that name already exists", http.StatusConflict)
+		return
+	}
+	if err := s.root.Rename(name, dest); err != nil {
+		fail(w, err)
+		return
+	}
+	log.Printf("renamed %s to %s", name, dest)
+	writeJSON(w, map[string]any{"path": "/" + dest})
 }

@@ -172,6 +172,17 @@ final class Api {
         call("POST", "/api/trash", path);
     }
 
+    /** Renames within the same folder; returns the new path. 409 means the name is taken. */
+    String rename(String path, String name) throws IOException {
+        Uri.Builder b = Uri.parse(server + "/api/rename").buildUpon()
+                .appendQueryParameter("path", path).appendQueryParameter("name", name);
+        try {
+            return new JSONObject(send("POST", b.build().toString(), token)).optString("path");
+        } catch (org.json.JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
     TrashInfo trashInfo() throws IOException {
         try {
             JSONObject o = new JSONObject(call("GET", "/api/trash", null));
@@ -218,6 +229,15 @@ final class Api {
             for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
             return out.toByteArray();
         }
+    }
+
+    /** The MIME type a player is told, from the file name alone. */
+    static String mime(String path) {
+        Item it = new Item();
+        int dot = path.lastIndexOf('.');
+        it.ext = dot > path.lastIndexOf('/') ? path.substring(dot).toLowerCase(java.util.Locale.ROOT) : "";
+        it.type = "file";
+        return mime(it);
     }
 
     static String mime(Item it) {

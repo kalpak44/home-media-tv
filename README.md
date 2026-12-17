@@ -31,7 +31,8 @@ just shot browse      # screenshot into shots/
 | `GET /api/thumb?path=/x/y.jpg` | A 480-pixel-wide JPEG |
 | `GET /api/health` | `{ok, version}`, never needs the token |
 | `POST /api/rotate?path=/x.jpg&dir=cw\|ccw` | Turns a JPEG by its EXIF orientation: lossless, usually two bytes in place |
-| `POST /api/trash?path=/x.jpg` | Moves a file into `/.trash`, which listings never show |
+| `POST /api/trash?path=/x.jpg` | Moves a file or folder into `/.trash`, which listings never show |
+| `POST /api/rename?path=/x/a.mkv&name=b.mkv` | Renames within the same folder; 409 when the name is taken |
 | `GET /api/trash` | `{files, bytes, keepDays, writable}` |
 | `DELETE /api/trash` | Empties the trash now |
 
@@ -47,8 +48,11 @@ mounted read-write); the trash empties files older than `MEDIA_TRASH_DAYS` (30) 
 | Browser | OK / Back | Open / up a folder |
 | Browser | Menu | Open the file in another installed player |
 | Browser | Channel or Page ± | Ten rows at a time |
+| Browser | Hold OK | Ring of actions: ← rename, → info (EXIF, codec, duration, a frame), ↓ delete (OK twice) |
 | Player | OK | Play / pause |
 | Player | Left / Right | Seek 10 s, then 30 s and 60 s while held |
+| Player | Down | Audio and subtitle tracks, including `.srt` files beside the video |
+| Player | OK on Up next | Play the next video in the folder now; Back stops |
 | Photos | Left / Right | Previous / next photo |
 | Photos | Hold OK (or Menu) | Ring of actions: ← rotate left, → rotate right, ↓ delete (OK twice) |
 
