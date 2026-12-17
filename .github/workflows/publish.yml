@@ -112,7 +112,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+          # `yes` dies of SIGPIPE once sdkmanager exits, which pipefail reads as failure.
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
       # No server is baked in, so the APK opens on its Settings hint.
