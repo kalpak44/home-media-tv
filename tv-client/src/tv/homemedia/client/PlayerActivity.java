@@ -74,6 +74,7 @@ public class PlayerActivity extends Activity {
     private Ring upNextRing;
     private boolean overlayShown = true;
     private long seekTarget = -1;
+    private long duration = 1; // cached at prepare: the player's own getter blocks mid-seek
     // Down focuses the bar: Left/Right move the knob, OK jumps there, Back or Up cancels.
     private boolean scrubbing;
     // A jump the player is still fetching for: shown as the spinner and the target time until
@@ -248,6 +249,11 @@ public class PlayerActivity extends Activity {
         prepared = false;
         failed = false;
         mp = null;
+        activeSidecar = null;
+        activeText = -1;
+        activeAudio = -1;
+        sidecarIndex.clear();
+        sidecarTracks.clear();
         title.setText(names.get(index));
         eyebrow.setText(folder == null ? "" : folder.toUpperCase(Locale.getDefault()));
         badge.setVisibility(View.GONE);
@@ -279,6 +285,7 @@ public class PlayerActivity extends Activity {
     private void onPrepared(MediaPlayer p) {
         mp = p;
         prepared = true;
+        duration = Math.max(1, p.getDuration());
         int w = p.getVideoWidth(), h = p.getVideoHeight();
         Log.i(Api.TAG, "playing " + path + " " + w + "x" + h + " " + Ui.clock(p.getDuration()));
         String res = w >= 3000 ? "4K" : w >= 1900 ? "1080p" : w >= 1200 ? "720p" : w > 0 ? "SD" : null;
@@ -291,12 +298,22 @@ public class PlayerActivity extends Activity {
             subtitle.setText(s == null ? "" : s.trim());
             subtitle.setVisibility(TextUtils.isEmpty(s) ? View.GONE : View.VISIBLE);
         });
+        if (activeAudio >= 0) select(activeAudio);
+        if (activeSidecar != null) loadSidecar(activeSidecar);
+        else if (activeText >= 0) pickSubtitle(activeText);
         hint.setText(hasTracks() ? R.string.tracks_hint : R.string.scrub_only);
         hint.setVisibility(View.VISIBLE);
 
         long saved = savedPosition(this, path);
         p.setOnSeekCompleteListener(m -> seekCompleted = true);
-        if (saved > 0 && saved < p.getDuration() - 30_000) jump(saved);
+        long at = openAt >= 0 ? openAt : saved > 0 && saved < p.getDuration() - 30_000 ? saved : -1;
+        openAt = -1;
+        if (at > 0) {
+            seekPending = at;
+            seekCompleted = false;
+            p.seekTo((int) at);
+            spinner.show(true);
+        }
         video.start();
         spinner.show(false);
         showOverlay();
@@ -468,7 +485,7 @@ public class PlayerActivity extends Activity {
     /** Seeks land after the key settles, so holding Right is one seek rather than dozens. */
     private void seek(long delta) {
         if (!prepared) return;
-        long dur = video.getDuration();
+        long dur = duration;
         if (seekTarget < 0) seekTarget = video.getCurrentPosition();
         seekTarget = Math.max(0, Math.min(dur - 1000, seekTarget + delta));
         showOverlay();
@@ -478,17 +495,31 @@ public class PlayerActivity extends Activity {
         updateProgress();
     }
 
+    // This box's Amlogic player accepts a seek on a playing network stream and never finishes
+    // it, even from a clean boot; stopping it then blocks the app and leaks its hardware
+    // decoder until the TV reboots. A seek before playback starts lands in a fraction of a
+    // second, so every jump reopens the stream at the target, the same way resume does.
+    private long openAt = -1;
+
     private void jump(long to) {
+        Log.i(Api.TAG, "jump to " + Ui.clock(to) + " by reopening the stream");
+        openAt = to;
+        sidecarIndex.clear(); // track numbers belong to the player being replaced
+        sidecarTracks.clear();
         seekPending = to;
         seekCompleted = false;
-        video.seekTo((int) to);
+        prepared = false;
+        mp = null;
         spinner.show(true);
+        video.stopPlayback();
+        video.setVideoURI(Uri.parse(url));
     }
 
     /** Called on every tick: the jump has landed once playback moves past it, or, paused, once seeking completes. */
     private void checkSeek() {
         if (seekPending < 0) return;
-        boolean landed = video.isPlaying() ? video.getCurrentPosition() >= seekPending + 250 : seekCompleted;
+        if (!seekCompleted) return; // asking a seeking player its position blocks until it lands
+        boolean landed = !video.isPlaying() || video.getCurrentPosition() != seekPending;
         if (!landed) return;
         seekPending = -1;
         spinner.show(false);
@@ -513,12 +544,12 @@ public class PlayerActivity extends Activity {
     /** Ten seconds a press, faster the longer it is held, up to a fiftieth of the video. */
     private long scrubStep(KeyEvent e) {
         int r = e.getRepeatCount();
-        long cap = Math.max(60_000, video.getDuration() / 50);
+        long cap = Math.max(60_000, duration / 50);
         return r >= 20 ? cap : r >= 10 ? Math.min(cap, 60_000) : r >= 3 ? 30_000 : 10_000;
     }
 
     private void moveScrub(long delta) {
-        scrubPos = Math.max(0, Math.min(video.getDuration() - 1000, scrubPos + delta));
+        scrubPos = Math.max(0, Math.min(duration - 1000, scrubPos + delta));
         updateProgress();
     }
 
@@ -541,7 +572,7 @@ public class PlayerActivity extends Activity {
     private void updateProgress() {
         clock.setText(DateFormat.getTimeFormat(this).format(new Date()));
         if (!prepared) return;
-        long dur = Math.max(1, video.getDuration());
+        long dur = Math.max(1, duration);
         checkSeek();
         long playing = seekPending >= 0 ? seekPending : video.getCurrentPosition();
         long pos = scrubbing ? scrubPos : seekTarget >= 0 ? seekTarget : playing;
@@ -579,7 +610,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void hideOverlay() {
-        if (!video.isPlaying() || seekTarget >= 0 || scrubbing || panel != null || upNext != null) return;
+        if (seekPending >= 0 || !video.isPlaying() || seekTarget >= 0 || scrubbing || panel != null || upNext != null) return;
         overlayShown = false;
         top.animate().alpha(0f).translationY(-dp(16)).setDuration(450).start();
         bottom.animate().alpha(0f).translationY(dp(24)).setDuration(450).start();
@@ -661,7 +692,7 @@ public class PlayerActivity extends Activity {
             for (int i = 0; i < all.length; i++) {
                 if (all[i].getTrackType() != MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) continue;
                 int track = i;
-                rows.add(row(i == selAudio, language(all[i], ++k), () -> select(track)));
+                rows.add(row(i == selAudio, language(all[i], ++k), () -> { select(track); activeAudio = track; }));
             }
         }
         for (int i = 0; i < rows.size(); i++) {
@@ -717,6 +748,9 @@ public class PlayerActivity extends Activity {
     }
 
     private boolean subtitleOn;
+    // What the viewer picked, re-applied when a jump reopens the stream with a fresh player.
+    private String activeSidecar;
+    private int activeText = -1, activeAudio = -1;
     private final List<Integer> sidecarTracks = new ArrayList<>();
     private final java.util.Map<String, Integer> sidecarIndex = new java.util.HashMap<>();
 
@@ -740,10 +774,13 @@ public class PlayerActivity extends Activity {
         subtitlesOff();
         select(track);
         subtitleOn = true;
+        activeText = track;
     }
 
     private void subtitlesOff() {
         subtitleOn = false;
+        activeText = -1;
+        activeSidecar = null;
         for (int type : new int[]{MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT, MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE}) {
             int s = selected(type);
             if (s >= 0) {
@@ -763,7 +800,7 @@ public class PlayerActivity extends Activity {
      */
     private void loadSidecar(String srt) {
         Integer known = sidecarIndex.get(srt);
-        if (known != null) { pickSubtitle(known); return; }
+        if (known != null) { pickSubtitle(known); activeSidecar = srt; activeText = -1; return; }
         MediaPlayer player = mp;
         String src = api.rawUrl(srt);
         File out = new File(getCacheDir(), "sub-" + Integer.toHexString(srt.hashCode()) + ".srt");
@@ -792,6 +829,8 @@ public class PlayerActivity extends Activity {
                                 sidecarIndex.put(srt, i);
                                 sidecarTracks.add(i);
                                 pickSubtitle(i);
+                                activeSidecar = srt;
+                                activeText = -1;
                                 break;
                             }
                         }
@@ -871,7 +910,7 @@ public class PlayerActivity extends Activity {
     /** Keeps where we stopped, unless it's the first minute or the credits. */
     private void remember() {
         if (!prepared) return;
-        long pos = video.getCurrentPosition(), dur = video.getDuration();
+        long pos = seekPending >= 0 ? seekPending : video.getCurrentPosition(), dur = duration;
         if (pos < 60_000 || pos > dur * 0.95) forget();
         else positions(this).edit().putLong(path, pos).apply();
     }
